@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
 import type { Meal } from '../data/meals';
+import { API_URL } from './config';
 
 export interface DiaryEntry {
   entryId: string;
@@ -92,7 +93,6 @@ export interface AdminStats {
   diary: { totalEntries: number };
   activity: { activeUsersToday: number; activeUsersThisWeek: number };
 }
-export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://macro-server-kmzp.onrender.com/api/v1';
 const rawBase = fetchBaseQuery({
   baseUrl: API_URL,
   prepareHeaders: async (headers) => {
@@ -146,15 +146,6 @@ export const api = createApi({
   endpoints: (b) => ({
     register: b.mutation<Session, { name: string; email: string; password: string }>({
       query: (body) => ({ url: '/auth/register', method: 'POST', body }),
-      async onQueryStarted(_arg, { queryFulfilled }) {
-        try {
-          const { data } = await queryFulfilled;
-          await AsyncStorage.multiSet([
-            ['@macromate/access-token', data.accessToken],
-            ['@macromate/refresh-token', data.refreshToken],
-          ]);
-        } catch {}
-      },
       invalidatesTags: ['User', 'Diary', 'Settings', 'Water'],
     }),
     verifyEmail: b.mutation<{ verified: boolean }, { token: string }>({

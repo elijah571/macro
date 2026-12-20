@@ -1,0 +1,12 @@
+{
+  "available": false,
+  "message": "The first public Android release has not been published yet.",
+  "version": null,
+  "versionCode": null,
+  "releaseDate": null,
+  "downloadUrl": null,
+  "fileSizeBytes": null,
+  "sha256": null,
+  "minimumAndroid": "Android 7.0 or later",
+  "releaseNotes": []
+}

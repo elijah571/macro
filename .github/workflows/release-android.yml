@@ -1,0 +1,176 @@
+name: Build and publish Android release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_notes:
+        description: One release note per line
+        required: true
+        type: string
+
+concurrency:
+  group: macro-android-production-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and validate production APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+      - name: Install app dependencies
+        run: npm ci
+      - name: Capture and validate app version
+        run: |
+          VERSION="$(node -p "require('./app.json').expo.version")"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]
+          mkdir -p release
+          printf '%s' "$VERSION" > release/version.txt
+      - name: Build signed production APK with EAS
+        run: eas build --platform android --profile production-apk --non-interactive --wait
+      - name: Find completed EAS build
+        run: eas build:list --platform android --build-profile production-apk --status finished --limit 1 --json > eas-build.json
+      - name: Download build artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUILD_URL="$(node -e 'const builds=JSON.parse(require("fs").readFileSync("eas-build.json","utf8")); const build=Array.isArray(builds)?builds[0]:builds; const url=build?.artifacts?.buildUrl; if(!url)process.exit(1); process.stdout.write(url)')"
+          mkdir -p release
+          curl --fail --location --retry 4 --retry-all-errors "$BUILD_URL" --output release/macro.apk
+          test -s release/macro.apk
+      - name: Validate APK archive and extract Android version code
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes android-sdk-build-tools unzip
+          unzip -t release/macro.apk
+          AAPT="$(command -v aapt || find /usr/lib/android-sdk/build-tools -type f -name aapt -print -quit)"
+          test -x "$AAPT"
+          APK_BADGING="$("$AAPT" dump badging release/macro.apk)"
+          echo "$APK_BADGING" | grep -F "package: name='com.elijahdev10.macro'"
+          VERSION_CODE="$(printf '%s\n' "$APK_BADGING" | sed -n "s/.*versionCode='\\([^']*\\)'.*/\\1/p" | head -n1)"
+          test -n "$VERSION_CODE"
+          echo "$VERSION_CODE" > release/version-code.txt
+          sha256sum release/macro.apk | awk '{print $1}' > release/sha256.txt
+          stat -c '%s' release/macro.apk > release/file-size.txt
+      - name: Preserve release artifact for approval and publishing
+        uses: actions/upload-artifact@v4
+        with:
+          name: macro-android-release
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Approve and publish release to Cloudflare R2
+    needs: build
+    runs-on: ubuntu-latest
+    environment: production-release
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: macro-android-release
+          path: release
+      - name: Validate release configuration
+        env:
+          DOWNLOAD_BASE_URL: ${{ vars.DOWNLOAD_BASE_URL }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          test -n "$DOWNLOAD_BASE_URL" || { echo 'Set DOWNLOAD_BASE_URL as a GitHub Actions variable.'; exit 1; }
+          [[ "$DOWNLOAD_BASE_URL" =~ ^https://[^/]+$ ]] || { echo 'DOWNLOAD_BASE_URL must be an HTTPS origin such as https://downloads.example.com.'; exit 1; }
+          test -n "$R2_BUCKET" && test -n "$R2_ACCOUNT_ID" && test -n "$R2_ACCESS_KEY_ID" && test -n "$R2_SECRET_ACCESS_KEY"
+          test -s release/macro.apk && test -s release/version.txt && test -s release/version-code.txt && test -s release/sha256.txt
+      - name: Create release metadata
+        env:
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+          MINIMUM_ANDROID: Android 7.0 (API 24)
+          DOWNLOAD_BASE_URL: ${{ vars.DOWNLOAD_BASE_URL }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from datetime import datetime, timezone
+          notes = [line.strip() for line in os.environ['RELEASE_NOTES'].splitlines() if line.strip()]
+          version = open('release/version.txt').read().strip()
+          data = {
+            'available': True,
+            'version': version,
+            'versionCode': int(open('release/version-code.txt').read().strip()),
+            'releaseDate': datetime.now(timezone.utc).date().isoformat(),
+            'downloadUrl': os.environ['DOWNLOAD_BASE_URL'].rstrip('/') + '/latest.apk',
+            'fileSizeBytes': int(open('release/file-size.txt').read().strip()),
+            'sha256': open('release/sha256.txt').read().strip(),
+            'minimumAndroid': os.environ['MINIMUM_ANDROID'],
+            'releaseNotes': notes,
+          }
+          with open('release/release.json', 'w') as output:
+            json.dump(data, output, indent=2)
+          PY
+      - name: Install AWS CLI
+        run: sudo apt-get update && sudo apt-get install --yes awscli
+      - name: Promote release files to R2
+        env:
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+        run: |
+          set -euo pipefail
+          ENDPOINT="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          VERSION="$(cat release/version.txt)"
+          VERSIONED="macro-v${VERSION}.apk"
+          aws s3 cp release/macro.apk "s3://${R2_BUCKET}/releases/${VERSIONED}" --endpoint-url "$ENDPOINT" --content-type application/vnd.android.package-archive --content-disposition "attachment; filename=\"${VERSIONED}\"" --cache-control 'public,max-age=31536000,immutable'
+          aws s3 cp release/macro.apk "s3://${R2_BUCKET}/latest.apk" --endpoint-url "$ENDPOINT" --content-type application/vnd.android.package-archive --content-disposition 'attachment; filename="macro-latest.apk"' --cache-control 'public,max-age=300,must-revalidate'
+          aws s3 cp release/release.json "s3://${R2_BUCKET}/release.json" --endpoint-url "$ENDPOINT" --content-type application/json --cache-control 'public,max-age=60,must-revalidate'
+
+  deploy-site:
+    name: Deploy Macro download website
+    needs: publish
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: download-site/package-lock.json
+      - name: Install website dependencies
+        working-directory: download-site
+        run: npm ci
+      - name: Build website
+        working-directory: download-site
+        env:
+          VITE_DOWNLOAD_BASE_URL: ${{ vars.DOWNLOAD_BASE_URL }}
+        run: npm run build
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: download-site/dist
+      - uses: actions/deploy-pages@v4

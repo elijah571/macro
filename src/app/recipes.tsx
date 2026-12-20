@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { COLORS } from '../../constants/theme';
 import { useGetRecipesQuery, useCreateRecipeMutation, type RecipeIngredient } from '../services/api';
+import { chooseAndUploadImage } from '../services/cloudinary';
 
 type Draft = Omit<RecipeIngredient, 'id'>;
 const emptyIng = (): Draft => ({ name: '', amount: 0, unit: 'g', calories: 0, protein: 0, carbs: 0, fat: 0 });
@@ -18,6 +19,8 @@ export default function RecipesScreen() {
   const [name, setName] = useState('');
   const [servings, setServings] = useState('1');
   const [ingredients, setIngredients] = useState<Draft[]>([emptyIng()]);
+  const [image, setImage] = useState('');
+  const [uploading, setUploading] = useState(false);
 
   function setIng(i: number, patch: Partial<Draft>) {
     setIngredients((prev) => prev.map((ing, idx) => (idx === i ? { ...ing, ...patch } : ing)));
@@ -33,6 +36,7 @@ export default function RecipesScreen() {
       await createRecipe({
         name: name.trim(),
         servings: Number(servings) || 1,
+        image,
         ingredients: cleaned.map((i) => ({ ...i, amount: Number(i.amount) || 0, calories: Number(i.calories) || 0, protein: Number(i.protein) || 0, carbs: Number(i.carbs) || 0, fat: Number(i.fat) || 0 })),
       }).unwrap();
       setCreating(false);
@@ -42,6 +46,13 @@ export default function RecipesScreen() {
     } catch {
       Alert.alert('Error', 'Could not create recipe.');
     }
+  }
+
+  async function pickImage() {
+    setUploading(true);
+    try { const url = await chooseAndUploadImage('recipe'); if (url) setImage(url); }
+    catch (error) { Alert.alert('Image upload failed', error instanceof Error ? error.message : 'Please try again.'); }
+    finally { setUploading(false); }
   }
 
   return (
@@ -59,6 +70,8 @@ export default function RecipesScreen() {
           <Text style={styles.formTitle}>New recipe</Text>
           <TextInput style={styles.input} value={name} onChangeText={setName} placeholder="Recipe name" />
           <TextInput style={styles.input} value={servings} onChangeText={setServings} keyboardType="number-pad" placeholder="Servings" />
+          {image ? <Image source={{ uri: image }} style={styles.imagePreview} /> : null}
+          <Pressable style={styles.addIngBtn} onPress={() => void pickImage()} disabled={uploading}><Text style={styles.addIngText}>{uploading ? 'Uploading…' : image ? 'Change recipe photo' : 'Add recipe photo'}</Text></Pressable>
           <Text style={styles.label}>Ingredients</Text>
           {ingredients.map((ing, i) => (
             <View key={i} style={styles.ingBlock}>
@@ -118,6 +131,7 @@ const styles = StyleSheet.create({
   cardSub: { fontSize: 12, color: COLORS.textTertiary, marginTop: 4 },
   form: { backgroundColor: COLORS.surface, borderRadius: 16, padding: 16 },
   formTitle: { fontSize: 17, fontWeight: 'bold', color: COLORS.textStrong, marginBottom: 14 },
+  imagePreview: { width: '100%', height: 180, borderRadius: 12, marginBottom: 8 },
   label: { fontSize: 13, fontWeight: '700', color: COLORS.textMedium, marginTop: 10, marginBottom: 8 },
   input: { backgroundColor: COLORS.pageBackground, borderWidth: 1, borderColor: COLORS.inputBorder, borderRadius: 10, padding: 12, color: COLORS.textStrong, marginBottom: 10 },
   ingBlock: { marginBottom: 6 },
