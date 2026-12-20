@@ -21,16 +21,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: package-lock.json
-      - uses: expo/expo-github-action@v8
+      - uses: expo/expo-github-action@v9
         with:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
+          packager: npm
       - name: Install app dependencies
         run: npm ci
       - name: Capture and validate app version
@@ -40,14 +41,12 @@ jobs:
           mkdir -p release
           printf '%s' "$VERSION" > release/version.txt
       - name: Build signed production APK with EAS
-        run: eas build --platform android --profile production-apk --non-interactive --wait
-      - name: Find completed EAS build
-        run: eas build:list --platform android --build-profile production-apk --status finished --limit 1 --json > eas-build.json
+        run: eas build --platform android --profile production-apk --non-interactive --wait --json > eas-build.json
       - name: Download build artifact
         shell: bash
         run: |
           set -euo pipefail
-          BUILD_URL="$(node -e 'const builds=JSON.parse(require("fs").readFileSync("eas-build.json","utf8")); const build=Array.isArray(builds)?builds[0]:builds; const url=build?.artifacts?.buildUrl; if(!url)process.exit(1); process.stdout.write(url)')"
+          BUILD_URL="$(node -e 'const result=JSON.parse(require("fs").readFileSync("eas-build.json","utf8")); const build=Array.isArray(result)?result[0]:result; const url=build?.artifacts?.buildUrl; if(!url) { console.error("EAS build JSON did not contain artifacts.buildUrl"); process.exit(1); } process.stdout.write(url)')"
           mkdir -p release
           curl --fail --location --retry 4 --retry-all-errors "$BUILD_URL" --output release/macro.apk
           test -s release/macro.apk
@@ -59,14 +58,15 @@ jobs:
           AAPT="$(command -v aapt || find /usr/lib/android-sdk/build-tools -type f -name aapt -print -quit)"
           test -x "$AAPT"
           APK_BADGING="$("$AAPT" dump badging release/macro.apk)"
-          echo "$APK_BADGING" | grep -F "package: name='com.elijahdev10.macro'"
+          PACKAGE_NAME="$(printf '%s\n' "$APK_BADGING" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -n1)"
+          test "$PACKAGE_NAME" = 'com.elijahdev10.macro' || { echo "Unexpected Android package: $PACKAGE_NAME"; exit 1; }
           VERSION_CODE="$(printf '%s\n' "$APK_BADGING" | sed -n "s/.*versionCode='\\([^']*\\)'.*/\\1/p" | head -n1)"
           test -n "$VERSION_CODE"
           echo "$VERSION_CODE" > release/version-code.txt
           sha256sum release/macro.apk | awk '{print $1}' > release/sha256.txt
           stat -c '%s' release/macro.apk > release/file-size.txt
       - name: Preserve release artifact for approval and publishing
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: macro-android-release
           path: release/
@@ -81,11 +81,9 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      pages: write
-      id-token: write
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: macro-android-release
           path: release
@@ -155,8 +153,8 @@ jobs:
       pages: write
       id-token: write
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
