@@ -3,303 +3,62 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#f8f6ef" />
-    <meta
-      name="description"
-      content="Meet Macro: a clear, personal way to track meals, calories, nutrition, and daily progress."
-    />
-    <title>Macro make every meal count</title>
+    <meta name="theme-color" content="#F5F7F5" />
+    <meta name="description" content="Download Macro, a simple way to track meals, calories, and daily nutrition." />
+    <title>Macro — Make every meal count</title>
     <link rel="icon" type="image/png" href="./macro-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap"
-      rel="stylesheet"
-    />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet" />
   </head>
   <body>
-    <div class="site-shell">
+    <div class="page">
       <header class="nav wrap">
-        <a class="brand" href="#top" aria-label="Macro home"
-          ><img src="./macro-icon.png" alt="" /><span>MACRO</span></a
-        >
-        <nav aria-label="Main navigation">
-          <a href="#features">Features</a>
-          <a href="#how">How it works</a>
-          <a href="#faq">FAQ</a>
-        </nav>
-        <a class="nav-cta" href="#download">Get the app <span aria-hidden="true">↗</span></a>
+        <a class="brand" href="#top" aria-label="Macro home">
+          <img src="./macro-icon.png" alt="" />
+          <span>MACRO</span>
+        </a>
+        <a class="nav-download" href="#download">Download <span aria-hidden="true">↗</span></a>
       </header>
 
       <main>
         <section class="hero wrap" id="top">
           <div class="hero-copy">
-            <p class="eyebrow">
-              <span class="eyebrow-dot"></span> A little more mindful, every day
-            </p>
-            <h1>Know your food.<br /><em>Find your rhythm.</em></h1>
-            <p class="hero-lede">
-              A clear, personal space to track meals, understand your nutrition, and build habits
-              that feel good.
-            </p>
-            <div class="hero-actions">
-              <a class="button button-primary" href="#download"
-                >Get Macro for Android <span aria-hidden="true">↓</span></a
-              >
-              <a class="button button-quiet" href="#features"
-                >Explore features <span aria-hidden="true">↘</span></a
-              >
-            </div>
-            <div class="hero-proof">
-              <span class="proof-icon">✓</span><span>Simple to start</span><i></i
-              ><span>Made for your routine</span>
-            </div>
-          </div>
-          <div class="hero-art" aria-label="Macro brand mark">
-            <div class="art-orbit orbit-one"></div>
-            <div class="art-orbit orbit-two"></div>
-            <div class="art-card">
-              <img src="./macro-icon.png" alt="Macro leaf, M, and gold progress mark" />
-              <div class="art-caption">
-                <span class="caption-mark"></span><span>Make every meal count</span>
+            <p class="eyebrow"><span class="eyebrow-dot"></span> A simpler way to track nutrition</p>
+            <h1>Make every<br />meal <em>count.</em></h1>
+            <p class="lede">Keep your meals, calories, and daily nutrition in one clear place. Build a routine that works for you.</p>
+            <div class="download-row" id="download">
+              <a class="download-button" id="download-button" href="#download" aria-disabled="true">
+                <span class="download-icon" aria-hidden="true">↓</span>
+                <span><strong>Download Macro</strong><small>Android APK</small></span>
+              </a>
+              <div class="qr-card">
+                <canvas id="download-qr" aria-label="QR code that opens the Macro app download"></canvas>
+                <div><strong>Scan to download</strong><small id="qr-url">Preparing link…</small></div>
               </div>
             </div>
-            <div class="floating-note">
-              <span class="note-spark">✳</span
-              ><span>Small steps<br /><strong>add up.</strong></span>
+            <div class="release-info">
+              <p id="release-state" class="release-state" aria-live="polite">Checking the latest release…</p>
+              <p id="download-meta" class="download-meta">Release details will appear here.</p>
+              <p id="download-checksum" class="download-checksum" hidden></p>
             </div>
           </div>
-        </section>
 
-        <section class="ticker" aria-label="Macro capabilities">
-          <div class="ticker-track">
-            <span>MEALS THAT MATTER</span><b>✳</b><span>PROGRESS YOU CAN FEEL</span><b>✳</b
-            ><span>YOUR DAILY RHYTHM</span><b>✳</b><span>MEALS THAT MATTER</span><b>✳</b
-            ><span>PROGRESS YOU CAN FEEL</span><b>✳</b><span>YOUR DAILY RHYTHM</span>
-          </div>
-        </section>
-
-        <section class="features wrap section" id="features">
-          <div class="section-heading">
-            <p class="eyebrow">Your everyday toolkit</p>
-            <h2>More clarity in<br /><em>the little things.</em></h2>
-            <p>
-              Everything you need to make your food choices easier to understand and your progress
-              easier to see.
-            </p>
-          </div>
-          <div class="feature-grid">
-            <article class="feature-card feature-green">
-              <div class="feature-icon icon-ring">◉</div>
-              <span class="feature-number">01</span>
-              <h3>Calories at a glance</h3>
-              <p>Keep your daily calorie goal in view and see what’s left as you log meals.</p>
-              <span class="card-line"></span>
-            </article>
-            <article class="feature-card feature-cream">
-              <div class="feature-icon icon-leaf">✳</div>
-              <span class="feature-number">02</span>
-              <h3>Meals, remembered</h3>
-              <p>Add meals to your diary and keep a simple record of what you’ve eaten.</p>
-              <span class="card-line"></span>
-            </article>
-            <article class="feature-card feature-gold">
-              <div class="feature-icon icon-chart">↗</div>
-              <span class="feature-number">03</span>
-              <h3>Nutrition that makes sense</h3>
-              <p>Follow protein, carbohydrates, fat, and calories together in one place.</p>
-              <span class="card-line"></span>
-            </article>
-            <article class="feature-card feature-white">
-              <div class="feature-icon icon-progress">⌁</div>
-              <span class="feature-number">04</span>
-              <h3>Progress over time</h3>
-              <p>
-                Review your history, weight logs, and trends to understand how your routine is
-                going.
-              </p>
-              <span class="card-line"></span>
-            </article>
-          </div>
-        </section>
-
-        <section class="preview-band">
-          <div class="wrap preview-layout">
-            <div>
-              <p class="eyebrow">Made to feel clear</p>
-              <h2>Less guesswork.<br /><em>More good days.</em></h2>
-              <p class="preview-text">
-                Macro brings your daily calories, food diary, nutrition totals, and personal targets
-                into one calm, easy-to-follow routine.
-              </p>
-              <a class="text-link" href="#download">Start with your day <span>↗</span></a>
+          <div class="hero-visual">
+            <div class="visual-glow"></div>
+            <div class="phone-frame">
+              <img src="./phone-picture.jpeg" alt="Macro app showing meal cards, calorie information, and nutrition totals" />
             </div>
-            <div
-              class="preview-stats"
-              aria-label="Example of the nutrition information Macro tracks"
-            >
-              <div class="preview-top">
-                <img src="./macro-icon.png" alt="" /><span>YOUR DAILY OVERVIEW</span
-                ><span class="live-dot"></span>
-              </div>
-              <div class="preview-calories">
-                <div>
-                  <span>DAILY CALORIES</span><strong>1,240 <small>kcal</small></strong
-                  ><small>of your daily goal</small>
-                </div>
-                <div class="progress-ring"><b>62%</b></div>
-              </div>
-              <div class="preview-bar"><span></span></div>
-              <div class="preview-macros">
-                <div><i class="macro-dot protein"></i><span>Protein</span><b>68g</b></div>
-                <div><i class="macro-dot carbs"></i><span>Carbs</span><b>142g</b></div>
-                <div><i class="macro-dot fats"></i><span>Fat</span><b>39g</b></div>
-              </div>
-              <p class="preview-disclaimer">Illustrative preview of tracked nutrition</p>
-            </div>
-          </div>
-        </section>
-
-        <section class="how wrap section" id="how">
-          <div class="section-heading">
-            <p class="eyebrow">Your next small step</p>
-            <h2>Ready when<br /><em>you are.</em></h2>
-          </div>
-          <div class="steps">
-            <article>
-              <span>01</span>
-              <div>
-                <h3>Download Macro</h3>
-                <p>Get the latest Android APK from our direct download link.</p>
-              </div>
-            </article>
-            <article>
-              <span>02</span>
-              <div>
-                <h3>Install on Android</h3>
-                <p>Open the downloaded file and follow the Android install prompts.</p>
-              </div>
-            </article>
-            <article>
-              <span>03</span>
-              <div>
-                <h3>Make it yours</h3>
-                <p>Create an account, set your goals, and start logging meals.</p>
-              </div>
-            </article>
-          </div>
-        </section>
-
-        <section class="download-section" id="download">
-          <div class="wrap download-layout">
-            <div>
-              <p class="eyebrow">Your routine, in your pocket</p>
-              <h2>Start where<br /><em>you are.</em></h2>
-              <p class="download-copy">
-                Download Macro for Android and bring a little more clarity to your day.
-              </p>
-              <div id="release-state" class="release-state" aria-live="polite">
-                <span class="status-dot"></span><span>Checking the latest release…</span>
-              </div>
-              <a
-                class="button button-download"
-                id="download-button"
-                href="#download"
-                aria-disabled="true"
-                >Download for Android <span aria-hidden="true">↓</span></a
-              >
-              <p class="download-meta" id="download-meta">APK release details will appear here.</p>
-              <p class="download-checksum" id="download-checksum" hidden></p>
-              <div class="ios-note" id="ios-note" hidden>
-                <b>Using an iPhone?</b
-                ><span
-                  >Android APK files can’t be installed on iPhone. Macro’s iOS availability will be
-                  announced here when ready.</span
-                >
-              </div>
-            </div>
-            <aside class="qr-card">
-              <div class="qr-heading">
-                <div>
-                  <p class="eyebrow">Take Macro with you</p>
-                  <h3>Scan to visit</h3>
-                </div>
-                <span class="qr-corner">↗</span>
-              </div>
-              <div class="qr-frame">
-                <canvas
-                  id="download-qr"
-                  aria-label="QR code for this Macro download website"
-                ></canvas
-                ><span class="qr-loading" id="qr-loading">Preparing QR code…</span>
-              </div>
-              <p class="qr-caption">Scan with your phone camera to open this download page.</p>
-              <div class="qr-url" id="qr-url">This website’s address</div>
-            </aside>
-          </div>
-        </section>
-
-        <section class="faq wrap section" id="faq">
-          <div class="section-heading">
-            <p class="eyebrow">Good to know</p>
-            <h2>A few quick<br /><em>answers.</em></h2>
-          </div>
-          <div class="faq-list">
-            <details>
-              <summary>Is Macro free? <span>＋</span></summary>
-              <p>
-                Macro is currently available to download at no charge. If that changes, we’ll make
-                it clear before you use any paid feature.
-              </p>
-            </details>
-            <details>
-              <summary>How do I install Macro? <span>＋</span></summary>
-              <p>
-                Download the APK on an Android device, open the downloaded file, and follow
-                Android’s prompts to allow installation from your browser or file manager. Only
-                install APKs downloaded from this official page.
-              </p>
-            </details>
-            <details>
-              <summary>Is Macro available on iPhone? <span>＋</span></summary>
-              <p>
-                This download is an Android APK and cannot be installed on iPhone. iOS availability
-                will be announced on this page if released.
-              </p>
-            </details>
-            <details>
-              <summary>How do I update Macro? <span>＋</span></summary>
-              <p>
-                Return to this page and install the latest APK. The package is signed for updates
-                over an existing Macro install. Keep the same signing key and package identifier for
-                every release.
-              </p>
-            </details>
-            <details>
-              <summary>Why does Android ask me to allow an install? <span>＋</span></summary>
-              <p>
-                Android asks for permission when installing an app outside Google Play. Confirm that
-                the file came from this official Macro download page before continuing.
-              </p>
-            </details>
+            <div class="floating-card"><span class="check">✓</span><span><strong>Small steps add up.</strong><small>Keep your progress in view.</small></span></div>
           </div>
         </section>
       </main>
 
-      <footer class="footer">
-        <div class="wrap footer-main">
-          <div>
-            <a class="brand footer-brand" href="#top"
-              ><img src="./macro-icon.png" alt="" /><span>MACRO</span></a
-            >
-            <p>A clearer way to care for your everyday nutrition.</p>
-          </div>
-          <div class="footer-links">
-            <a href="./privacy.html">Privacy policy</a><a href="./terms.html">Terms of use</a
-            ><a id="contact-link" href="#footer">Contact</a>
-          </div>
-          <p class="copyright">© <span id="year"></span> Macro. Built for everyday progress.</p>
-        </div>
+      <footer class="footer wrap">
+        <a class="brand" href="#top"><img src="./macro-icon.png" alt="" /><span>MACRO</span></a>
+        <p>Make every meal count.</p>
+        <div class="footer-links"><a href="./privacy.html">Privacy</a><a href="./terms.html">Terms</a><a id="contact-link" href="#footer">Contact</a></div>
+        <small>© <span id="year"></span> Macro</small>
       </footer>
     </div>
     <script type="module" src="/src/main.js"></script>
