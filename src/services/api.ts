@@ -92,7 +92,7 @@ export interface AdminStats {
   diary: { totalEntries: number };
   activity: { activeUsersToday: number; activeUsersThisWeek: number };
 }
-export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:4001/api/v1';
+export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://macro-server-kmzp.onrender.com/api/v1';
 const rawBase = fetchBaseQuery({
   baseUrl: API_URL,
   prepareHeaders: async (headers) => {
