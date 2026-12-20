@@ -1,0 +1,130 @@
+import { useState } from 'react';
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { COLORS } from '../../constants/theme';
+import { useGetRecipesQuery, useCreateRecipeMutation, type RecipeIngredient } from '../services/api';
+
+type Draft = Omit<RecipeIngredient, 'id'>;
+const emptyIng = (): Draft => ({ name: '', amount: 0, unit: 'g', calories: 0, protein: 0, carbs: 0, fat: 0 });
+
+export default function RecipesScreen() {
+  const router = useRouter();
+  const [search, setSearch] = useState('');
+  const { data: recipes = [] } = useGetRecipesQuery(search ? { search } : undefined);
+  const [createRecipe, { isLoading }] = useCreateRecipeMutation();
+
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState('');
+  const [servings, setServings] = useState('1');
+  const [ingredients, setIngredients] = useState<Draft[]>([emptyIng()]);
+
+  function setIng(i: number, patch: Partial<Draft>) {
+    setIngredients((prev) => prev.map((ing, idx) => (idx === i ? { ...ing, ...patch } : ing)));
+  }
+
+  async function onCreate() {
+    if (!name.trim()) {
+      Alert.alert('Name required', 'Give your recipe a name.');
+      return;
+    }
+    const cleaned = ingredients.filter((i) => i.name.trim());
+    try {
+      await createRecipe({
+        name: name.trim(),
+        servings: Number(servings) || 1,
+        ingredients: cleaned.map((i) => ({ ...i, amount: Number(i.amount) || 0, calories: Number(i.calories) || 0, protein: Number(i.protein) || 0, carbs: Number(i.carbs) || 0, fat: Number(i.fat) || 0 })),
+      }).unwrap();
+      setCreating(false);
+      setName('');
+      setServings('1');
+      setIngredients([emptyIng()]);
+    } catch {
+      Alert.alert('Error', 'Could not create recipe.');
+    }
+  }
+
+  return (
+    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      <View style={styles.header}>
+        <Pressable onPress={() => router.back()}><Ionicons name="arrow-back" size={25} color={COLORS.text} /></Pressable>
+        <Text style={styles.heading}>Recipes</Text>
+        <Pressable onPress={() => setCreating((c) => !c)} style={styles.addIcon}>
+          <Ionicons name={creating ? 'close' : 'add'} size={22} color={COLORS.onPrimary} />
+        </Pressable>
+      </View>
+
+      {creating ? (
+        <View style={styles.form}>
+          <Text style={styles.formTitle}>New recipe</Text>
+          <TextInput style={styles.input} value={name} onChangeText={setName} placeholder="Recipe name" />
+          <TextInput style={styles.input} value={servings} onChangeText={setServings} keyboardType="number-pad" placeholder="Servings" />
+          <Text style={styles.label}>Ingredients</Text>
+          {ingredients.map((ing, i) => (
+            <View key={i} style={styles.ingBlock}>
+              <TextInput style={styles.input} value={ing.name} onChangeText={(v) => setIng(i, { name: v })} placeholder={`Ingredient ${i + 1} name`} />
+              <View style={styles.ingRow}>
+                <TextInput style={styles.ingInput} value={String(ing.calories || '')} onChangeText={(v) => setIng(i, { calories: Number(v) || 0 })} keyboardType="decimal-pad" placeholder="kcal" />
+                <TextInput style={styles.ingInput} value={String(ing.protein || '')} onChangeText={(v) => setIng(i, { protein: Number(v) || 0 })} keyboardType="decimal-pad" placeholder="P" />
+                <TextInput style={styles.ingInput} value={String(ing.carbs || '')} onChangeText={(v) => setIng(i, { carbs: Number(v) || 0 })} keyboardType="decimal-pad" placeholder="C" />
+                <TextInput style={styles.ingInput} value={String(ing.fat || '')} onChangeText={(v) => setIng(i, { fat: Number(v) || 0 })} keyboardType="decimal-pad" placeholder="F" />
+              </View>
+            </View>
+          ))}
+          <Pressable onPress={() => setIngredients((p) => [...p, emptyIng()])} style={styles.addIngBtn}>
+            <Ionicons name="add-circle-outline" size={18} color={COLORS.primary} />
+            <Text style={styles.addIngText}>Add ingredient</Text>
+          </Pressable>
+          <Pressable style={[styles.save, isLoading && { opacity: 0.6 }]} disabled={isLoading} onPress={() => void onCreate()}>
+            <Text style={styles.saveText}>{isLoading ? 'Saving…' : 'Create recipe'}</Text>
+          </Pressable>
+        </View>
+      ) : (
+        <>
+          <View style={styles.searchBox}>
+            <Ionicons name="search" size={18} color={COLORS.iconMuted} />
+            <TextInput style={styles.searchInput} value={search} onChangeText={setSearch} placeholder="Search recipes" />
+          </View>
+          {recipes.length === 0 && <Text style={styles.empty}>No recipes yet. Tap + to create one.</Text>}
+          {recipes.map((r) => (
+            <Pressable key={r.id} style={styles.card} onPress={() => router.push(`/recipe/${r.id}` as never)}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardTitle}>{r.name}</Text>
+                <Text style={styles.cardSub}>
+                  {Math.round(r.nutrition.perServing.calories)} kcal/serving · {r.servings} servings{r.isPublic ? ' · public' : ''}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color={COLORS.iconMuted} />
+            </Pressable>
+          ))}
+        </>
+      )}
+      <View style={{ height: 30 }} />
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: COLORS.background },
+  content: { padding: 20, paddingBottom: 40 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 15, marginBottom: 20 },
+  heading: { flex: 1, fontSize: 24, fontWeight: 'bold', color: COLORS.text },
+  addIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: COLORS.primary, alignItems: 'center', justifyContent: 'center' },
+  searchBox: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: COLORS.surface, borderRadius: 12, paddingHorizontal: 14, borderWidth: 1, borderColor: COLORS.searchBorder, marginBottom: 16 },
+  searchInput: { flex: 1, paddingVertical: 12, color: COLORS.searchText },
+  empty: { color: COLORS.textTertiary, fontSize: 14, marginTop: 10 },
+  card: { flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.surface, padding: 16, borderRadius: 12, marginBottom: 10 },
+  cardTitle: { fontSize: 16, fontWeight: '700', color: COLORS.textStrong },
+  cardSub: { fontSize: 12, color: COLORS.textTertiary, marginTop: 4 },
+  form: { backgroundColor: COLORS.surface, borderRadius: 16, padding: 16 },
+  formTitle: { fontSize: 17, fontWeight: 'bold', color: COLORS.textStrong, marginBottom: 14 },
+  label: { fontSize: 13, fontWeight: '700', color: COLORS.textMedium, marginTop: 10, marginBottom: 8 },
+  input: { backgroundColor: COLORS.pageBackground, borderWidth: 1, borderColor: COLORS.inputBorder, borderRadius: 10, padding: 12, color: COLORS.textStrong, marginBottom: 10 },
+  ingBlock: { marginBottom: 6 },
+  ingRow: { flexDirection: 'row', gap: 8 },
+  ingInput: { flex: 1, backgroundColor: COLORS.pageBackground, borderWidth: 1, borderColor: COLORS.inputBorder, borderRadius: 10, padding: 10, color: COLORS.textStrong, textAlign: 'center' },
+  addIngBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 10 },
+  addIngText: { color: COLORS.primary, fontWeight: '600' },
+  save: { backgroundColor: COLORS.primary, padding: 15, borderRadius: 12, alignItems: 'center', marginTop: 12 },
+  saveText: { color: COLORS.onPrimary, fontWeight: '700' },
+});

@@ -1,0 +1,36 @@
+services:
+  api:
+    build: ../macro-server
+    restart: unless-stopped
+    env_file:
+      - path: ../macro-server/.env
+        required: false
+    environment:
+      DATABASE_URL: postgres://macro:macro_dev_password@postgres:5432/macromate
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:-local-development-secret-change-me-32-characters}
+      CLIENT_ORIGIN: ${CLIENT_ORIGIN:-*}
+    command: ["sh", "-c", "npm run migrate && npm start"]
+    ports: ["4001:4000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: macro
+      POSTGRES_PASSWORD: macro_dev_password
+      POSTGRES_DB: macromate
+    ports: ["5433:5432"]
+    volumes: ["postgres_data:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U macro -d macromate"], interval: 5s, timeout: 5s, retries: 10 }
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports: ["6380:6379"]
+    volumes: ["redis_data:/data"]
+    command: ["redis-server", "--appendonly", "yes"]
+volumes:
+  postgres_data:
+  redis_data:
