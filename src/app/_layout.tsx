@@ -14,6 +14,7 @@ import WelcomeScreen from './welcome';
 
 const PUBLIC_ROUTES = new Set(['welcome', 'auth', 'forgot-password', 'reset-password', 'verify-email']);
 const NOTIFICATION_ROUTES = new Set(['/diary', '/water', '/weight-log']);
+const AUTH_ROUTES = new Set(['auth', 'forgot-password', 'reset-password', 'verify-email']);
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({ shouldPlaySound: true, shouldSetBadge: false, shouldShowBanner: true, shouldShowList: true }),
@@ -97,15 +98,16 @@ function AuthGate() {
   }
 
   if (currentRoute === 'welcome') return <WelcomeScreen />;
-  if (PUBLIC_ROUTES.has(currentRoute)) return <AppTabs />;
+  if (PUBLIC_ROUTES.has(currentRoute)) return <AppTabs hideTabBar={AUTH_ROUTES.has(currentRoute)} />;
   return <Redirect href="/welcome" />;
 }
 
-function AppTabs() {
+function AppTabs({ hideTabBar = false }: { hideTabBar?: boolean }) {
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
+        tabBarStyle: hideTabBar ? { display: 'none' } : undefined,
         tabBarActiveTintColor: COLORS.primary,
         tabBarInactiveTintColor: COLORS.placeholder,
       }}
