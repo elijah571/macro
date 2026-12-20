@@ -3,7 +3,7 @@ import { useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ScrollView, StyleSheet, Text, View, Pressable } from 'react-native';
 import { COLORS } from '../../constants/theme';
-import { useMeQuery, useLogoutMutation } from '../services/api';
+import { useMeQuery, useLogoutMutation, useUnregisterNotificationDeviceMutation } from '../services/api';
 
 type MenuItem = { label: string; icon: keyof typeof Ionicons.glyphMap; route: string; hint: string };
 
@@ -22,14 +22,21 @@ const MENU: MenuItem[] = [
 export default function ProfileScreen() {
   const { data: account } = useMeQuery();
   const [logout] = useLogoutMutation();
+  const [unregisterDevice] = useUnregisterNotificationDeviceMutation();
   const router = useRouter();
 
   async function handleLogout() {
     const refreshToken = await AsyncStorage.getItem('@macromate/refresh-token');
+    const deviceId = await AsyncStorage.getItem('@macromate/push-device-id');
     try {
+      if (deviceId) {
+        try { await unregisterDevice(deviceId).unwrap(); } catch { /* Continue server logout if device cleanup is unavailable. */ }
+      }
       await logout({ refreshToken: refreshToken ?? undefined }).unwrap();
     } catch {
       await AsyncStorage.multiRemove(['@macromate/access-token', '@macromate/refresh-token']);
+    } finally {
+      await AsyncStorage.removeItem('@macromate/push-device-id');
     }
   }
 

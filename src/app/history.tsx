@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 
 import { Alert, ScrollView, StyleSheet, Text, View, Pressable } from 'react-native';
 
@@ -7,17 +7,24 @@ import { useRouter } from 'expo-router';
 
 import { useDiary } from '../context/DiaryContext';
 import { COLORS } from '../../constants/theme';
+import { useGetDiaryHistoryQuery, useLazyGetDiaryHistoryQuery, type DiaryEntry } from '../services/api';
 
 export default function HistoryScreen() {
   const router = useRouter();
 
-  const { entries, removeMeal } = useDiary();
+  const { removeMeal } = useDiary();
+  const pageSize = 100;
+  const { data, isLoading } = useGetDiaryHistoryQuery({ page: 1, pageSize });
+  const [loadHistory, { isFetching }] = useLazyGetDiaryHistoryQuery();
+  const [olderEntries, setOlderEntries] = useState<DiaryEntry[]>([]);
+  const [nextPage, setNextPage] = useState(2);
+  const entries = useMemo(() => [...(data?.items ?? []), ...olderEntries], [data?.items, olderEntries]);
 
   const groupedEntries = useMemo(() => {
     return entries.reduce<Record<string, typeof entries>>((groups, entry) => {
-      let dateLabel = 'Date not recorded';
+      let dateLabel = entry.localDate ?? 'Date not recorded';
 
-      if (entry.addedAt) {
+      if (!entry.localDate && entry.addedAt) {
         const date = new Date(entry.addedAt);
 
         if (!Number.isNaN(date.getTime())) {
@@ -39,7 +46,7 @@ export default function HistoryScreen() {
     if (a === 'Date not recorded') return 1;
     if (b === 'Date not recorded') return -1;
 
-    return new Date(b).getTime() - new Date(a).getTime();
+    return b.localeCompare(a);
   });
 
   function handleDelete(entryId: string, mealName: string) {
@@ -48,7 +55,7 @@ export default function HistoryScreen() {
       {
         text: 'Delete',
         style: 'destructive',
-        onPress: () => removeMeal(entryId),
+        onPress: () => { setOlderEntries([]); setNextPage(2); removeMeal(entryId); },
       },
     ]);
   }
@@ -65,7 +72,7 @@ export default function HistoryScreen() {
 
       <Text style={styles.subtitle}>Review all the meals you have recorded.</Text>
 
-      {entries.length === 0 ? (
+      {isLoading && entries.length === 0 ? <Text style={styles.emptyText}>Loading meal history…</Text> : entries.length === 0 ? (
         <View style={styles.emptyContainer}>
           <Ionicons name="calendar-outline" size={55} color={COLORS.textMuted} />
 
@@ -85,7 +92,7 @@ export default function HistoryScreen() {
                 <Text style={styles.dateTitle}>
                   {dateLabel === 'Date not recorded'
                     ? dateLabel
-                    : new Date(dateLabel).toLocaleDateString(undefined, {
+                    : new Date(`${dateLabel}T12:00:00`).toLocaleDateString(undefined, {
                         weekday: 'long',
                         day: 'numeric',
                         month: 'long',
@@ -118,6 +125,11 @@ export default function HistoryScreen() {
           );
         })
       )}
+      {entries.length < (data?.total ?? 0) && <Pressable disabled={isFetching} style={styles.loadMore} onPress={() => {
+        void loadHistory({ page: nextPage, pageSize }).unwrap()
+          .then((result) => { setOlderEntries((current) => [...current, ...result.items]); setNextPage((current) => current + 1); })
+          .catch(() => Alert.alert('History unavailable', 'Could not load older meals. Try again.'));
+      }}><Text style={styles.loadMoreText}>{isFetching ? 'Loading…' : 'Load older meals'}</Text></Pressable>}
     </ScrollView>
   );
 }
@@ -216,4 +228,6 @@ const styles = StyleSheet.create({
   removeButton: {
     padding: 10,
   },
+  loadMore: { backgroundColor: COLORS.surface, borderRadius: 12, padding: 14, alignItems: 'center', marginTop: 8 },
+  loadMoreText: { color: COLORS.primary, fontWeight: '700' },
 });

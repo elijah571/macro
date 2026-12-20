@@ -1,6 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { useCallback } from 'react';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import * as Notifications from 'expo-notifications';
+import { AndroidImportance } from 'expo-notifications';
+import * as Device from 'expo-device';
+import Constants from 'expo-constants';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { COLORS } from '../../constants/theme';
 import {
   useGetNotifPrefsQuery,
@@ -8,6 +14,8 @@ import {
   useGetNotificationsQuery,
   useSendTestNotificationMutation,
   useMarkAllReadMutation,
+  useRegisterNotificationDeviceMutation,
+  useUnregisterNotificationDeviceMutation,
   type NotificationPreferences,
 } from '../services/api';
 
@@ -18,6 +26,56 @@ export default function RemindersScreen() {
   const { data: history } = useGetNotificationsQuery();
   const [sendTest, { isLoading: sending }] = useSendTestNotificationMutation();
   const [markAllRead] = useMarkAllReadMutation();
+  const [registerDevice] = useRegisterNotificationDeviceMutation();
+  const [unregisterDevice] = useUnregisterNotificationDeviceMutation();
+
+  const registerExpoToken = useCallback(async (pushToken: string) => {
+    const oldDeviceId = await AsyncStorage.getItem('@macromate/push-device-id');
+    if (oldDeviceId) {
+      try { await unregisterDevice(oldDeviceId).unwrap(); } catch { /* The token may already have been removed remotely. */ }
+    }
+    const result = await registerDevice({
+      pushToken,
+      platform: Platform.OS === 'ios' ? 'ios' : 'android',
+      deviceName: Device.deviceName ?? Device.modelName ?? undefined,
+    }).unwrap();
+    await AsyncStorage.setItem('@macromate/push-device-id', result.id);
+  }, [registerDevice, unregisterDevice]);
+
+  async function enablePush() {
+    if (Platform.OS !== 'android' && Platform.OS !== 'ios') {
+      Alert.alert('Mobile device required', 'Push notifications are available in the Android and iOS apps.');
+      return;
+    }
+    if (!Device.isDevice) {
+      Alert.alert('Use a physical device', 'Push notifications require a physical device and an installed development or production build.');
+      return;
+    }
+    if (Platform.OS === 'android') {
+      await Notifications.setNotificationChannelAsync('reminders', {
+        name: 'Reminders', importance: AndroidImportance.DEFAULT,
+        vibrationPattern: [0, 250, 250, 250], lightColor: '#6B8E23',
+      });
+    }
+    const current = await Notifications.getPermissionsAsync();
+    const permission = current.status === 'granted' ? current : await Notifications.requestPermissionsAsync();
+    if (permission.status !== 'granted') {
+      Alert.alert('Notifications are disabled', 'Allow notifications in your device settings, then try again.');
+      return;
+    }
+    const projectId = Constants.easConfig?.projectId ?? Constants.expoConfig?.extra?.eas?.projectId;
+    if (!projectId) {
+      Alert.alert('Push setup unavailable', 'This build is missing its Expo project ID.');
+      return;
+    }
+    try {
+      const token = await Notifications.getExpoPushTokenAsync({ projectId });
+      await registerExpoToken(token.data);
+      Alert.alert('Notifications enabled', 'This device is registered for Macro reminders.');
+    } catch {
+      Alert.alert('Could not enable notifications', 'Check your connection and try again.');
+    }
+  }
 
   function set(patch: Partial<NotificationPreferences>) {
     void update(patch);
@@ -60,6 +118,17 @@ export default function RemindersScreen() {
         <TimeRow label="Lunch" value={prefs?.lunchTime ?? '12:30'} onChange={(v) => set({ lunchTime: v })} />
         <TimeRow label="Dinner" value={prefs?.dinnerTime ?? '19:00'} onChange={(v) => set({ dinnerTime: v })} last />
       </View>
+
+      <Text style={styles.sectionTitle}>Other reminder times</Text>
+      <View style={styles.card}>
+        <TimeRow label="Water" value={prefs?.waterTime ?? '10:00'} onChange={(v) => set({ waterTime: v })} />
+        <TimeRow label="Weight" value={prefs?.weightTime ?? '08:00'} onChange={(v) => set({ weightTime: v })} last />
+      </View>
+
+      <Pressable style={styles.testBtn} onPress={() => void enablePush()}>
+        <Ionicons name="notifications-outline" size={18} color={COLORS.onPrimary} />
+        <Text style={styles.testText}>Enable notifications on this device</Text>
+      </Pressable>
 
       <Pressable style={[styles.testBtn, sending && { opacity: 0.6 }]} disabled={sending} onPress={() => void onTest()}>
         <Ionicons name="paper-plane-outline" size={18} color={COLORS.onPrimary} />

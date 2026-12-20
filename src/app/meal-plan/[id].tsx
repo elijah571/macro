@@ -6,7 +6,9 @@ import { COLORS } from '../../../constants/theme';
 import {
   useGetMealPlanQuery,
   useGetMealsQuery,
+  useGetRecipesQuery,
   useAddPlanEntryMutation,
+  useRemovePlanEntryMutation,
   useGetShoppingListQuery,
 } from '../../services/api';
 
@@ -15,18 +17,23 @@ const CATEGORIES = ['Breakfast', 'Lunch', 'Dinner', 'Snacks'];
 export default function MealPlanDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const { data: plan, isLoading } = useGetMealPlanQuery(id!);
+  const { data: plan, isLoading, isError: planError } = useGetMealPlanQuery(id!);
   const { data: meals = [] } = useGetMealsQuery();
+  const { data: recipes = [], isLoading: recipesLoading, isError: recipesError } = useGetRecipesQuery();
   const [addEntry, { isLoading: adding }] = useAddPlanEntryMutation();
-  const { data: shopping = [] } = useGetShoppingListQuery(id!);
+  const [removeEntry] = useRemovePlanEntryMutation();
+  const { data: shopping = [], isLoading: shoppingLoading, isError: shoppingError } = useGetShoppingListQuery(id!);
 
   const [showAdd, setShowAdd] = useState(false);
   const [date, setDate] = useState('');
   const [category, setCategory] = useState('Breakfast');
   const [mealId, setMealId] = useState<string | null>(null);
+  const [recipeId, setRecipeId] = useState<string | null>(null);
+  const [source, setSource] = useState<'meal' | 'recipe'>('meal');
+  const [servings, setServings] = useState('1');
 
   if (isLoading || !plan) {
-    return <View style={styles.center}><Text style={styles.muted}>{isLoading ? 'Loading…' : 'Plan not found.'}</Text></View>;
+    return <View style={styles.center}><Text style={styles.muted}>{isLoading ? 'Loading…' : planError ? 'Could not load this plan.' : 'Plan not found.'}</Text></View>;
   }
 
   async function onAdd() {
@@ -34,14 +41,20 @@ export default function MealPlanDetailScreen() {
       Alert.alert('Invalid date', 'Use YYYY-MM-DD.');
       return;
     }
-    if (!mealId) {
-      Alert.alert('Pick a meal', 'Select a meal to add.');
+    const quantity = Number(servings);
+    if (source === 'meal' ? !mealId : !recipeId) {
+      Alert.alert(source === 'meal' ? 'Pick a meal' : 'Pick a recipe', 'Select an item to add.');
+      return;
+    }
+    if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 100) {
+      Alert.alert('Invalid servings', 'Enter a servings amount from 0.01 to 100.');
       return;
     }
     try {
-      await addEntry({ planId: id!, date, category, mealId }).unwrap();
+      await addEntry({ planId: id!, date, category, ...(source === 'meal' ? { mealId: mealId! } : { recipeId: recipeId! }), servings: quantity }).unwrap();
       setShowAdd(false);
       setMealId(null);
+      setRecipeId(null);
       setDate('');
     } catch {
       Alert.alert('Error', 'Could not add to plan.');
@@ -68,15 +81,26 @@ export default function MealPlanDetailScreen() {
               </Pressable>
             ))}
           </View>
-          <Text style={styles.label}>Choose a meal</Text>
+          <View style={styles.chips}>
+            {(['meal', 'recipe'] as const).map((kind) => <Pressable key={kind} onPress={() => setSource(kind)} style={[styles.chip, source === kind && styles.chipActive]}><Text style={[styles.chipText, source === kind && styles.chipTextActive]}>{kind === 'meal' ? 'Meals' : 'Recipes'}</Text></Pressable>)}
+          </View>
+          <TextInput style={styles.input} value={servings} onChangeText={setServings} keyboardType="decimal-pad" placeholder="Servings" />
+          <Text style={styles.label}>{source === 'meal' ? 'Choose a meal' : 'Choose a recipe'}</Text>
           <ScrollView style={styles.mealPicker} nestedScrollEnabled>
-            {meals.map((m) => (
+            {source === 'meal' ? meals.map((m) => (
               <Pressable key={m.id} onPress={() => setMealId(m.id)} style={[styles.mealOpt, mealId === m.id && styles.mealOptActive]}>
-                <Text style={[styles.mealOptText, mealId === m.id && { color: COLORS.primary, fontWeight: '700' }]}>{m.name}</Text>
-                <Text style={styles.mealOptCal}>{m.calories} kcal</Text>
+                <Text style={[styles.mealOptText, mealId === m.id && { color: COLORS.primary, fontWeight: '700' }]}>{m.name}</Text><Text style={styles.mealOptCal}>{m.calories} kcal</Text>
               </Pressable>
+            )) : recipes.map((recipe) => (
+              <View key={recipe.id} style={[styles.mealOpt, recipeId === recipe.id && styles.mealOptActive]}>
+                <Pressable style={{ flex: 1 }} onPress={() => setRecipeId(recipe.id)}><Text style={[styles.mealOptText, recipeId === recipe.id && { color: COLORS.primary, fontWeight: '700' }]}>{recipe.name}</Text><Text style={styles.mealOptCal}>{Math.round(recipe.nutrition.perServing.calories)} kcal / serving</Text></Pressable>
+                <Pressable onPress={() => router.push(`/recipe/${recipe.id}`)}><Ionicons name="information-circle-outline" size={23} color={COLORS.primary} /></Pressable>
+              </View>
             ))}
           </ScrollView>
+          {source === 'recipe' && recipesLoading && <Text style={styles.muted}>Loading recipes…</Text>}
+          {source === 'recipe' && recipesError && <Text style={styles.muted}>Could not load recipes. Try closing and reopening this form.</Text>}
+          {source === 'recipe' && !recipesLoading && recipes.length === 0 && <Text style={styles.muted}>No recipes available yet. Create one from your profile first.</Text>}
           <Pressable style={[styles.save, adding && { opacity: 0.6 }]} disabled={adding} onPress={() => void onAdd()}>
             <Text style={styles.saveText}>{adding ? 'Adding…' : 'Add to plan'}</Text>
           </Pressable>
@@ -98,17 +122,18 @@ export default function MealPlanDetailScreen() {
       <Text style={styles.sectionTitle}>Entries</Text>
       {plan.entries.length === 0 && <Text style={styles.muted}>No entries yet. Tap + to plan a meal.</Text>}
       {plan.entries.map((e) => (
-        <View key={e.id} style={styles.entry}>
+          <View key={e.id} style={styles.entry}>
           <View style={{ flex: 1 }}>
             <Text style={styles.entryName}>{e.name}</Text>
             <Text style={styles.entryMeta}>{e.date} · {e.category} · {Math.round(e.nutrition.calories)} kcal</Text>
           </View>
+          <Pressable style={styles.removeEntry} onPress={() => void removeEntry({ planId: id!, entryId: e.id }).unwrap().catch(() => Alert.alert('Error', 'Could not remove this plan entry.'))}><Ionicons name="trash-outline" size={18} color={COLORS.danger} /><Text style={{ color: COLORS.danger, fontSize: 12 }}>Remove</Text></Pressable>
         </View>
       ))}
 
-      {shopping.length > 0 && (
+      <Text style={styles.sectionTitle}>Shopping list</Text>
+      {shoppingLoading ? <Text style={styles.muted}>Loading shopping list…</Text> : shoppingError ? <Text style={styles.muted}>Could not load the shopping list. Try again.</Text> : shopping.length === 0 ? <Text style={styles.muted}>Add a recipe to build a shopping list.</Text> : (
         <>
-          <Text style={styles.sectionTitle}>Shopping list</Text>
           {shopping.map((item) => (
             <View key={item.name} style={styles.shopRow}>
               <Ionicons name="cart-outline" size={18} color={COLORS.primary} />
@@ -153,6 +178,7 @@ const styles = StyleSheet.create({
   summaryCal: { color: COLORS.textStrong, fontWeight: '700' },
   sectionTitle: { fontSize: 18, fontWeight: 'bold', color: COLORS.text, marginTop: 26, marginBottom: 12 },
   entry: { backgroundColor: COLORS.surface, padding: 14, borderRadius: 12, marginBottom: 8 },
+  removeEntry: { alignSelf: 'flex-end', flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, paddingVertical: 4 },
   entryName: { fontSize: 15, fontWeight: '700', color: COLORS.textStrong },
   entryMeta: { fontSize: 12, color: COLORS.textTertiary, marginTop: 3 },
   shopRow: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: COLORS.surface, padding: 13, borderRadius: 10, marginBottom: 8 },

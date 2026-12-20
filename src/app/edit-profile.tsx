@@ -47,9 +47,10 @@ function ProfileForm({ profile: p }: { profile: ProfileView }) {
   const [activity, setActivity] = useState<string | null>(p.activityLevel);
   const [goal, setGoal] = useState<string | null>(p.fitnessGoal);
   const [unit, setUnit] = useState(p.measurements.unitSystem);
+  const [timezone, setTimezone] = useState(p.timezone);
 
   async function onSave() {
-    const body: ProfileUpdate = { name, unitSystem: unit };
+    const body: ProfileUpdate = { name, unitSystem: unit, timezone };
     if (height) body.heightCm = Number(height);
     if (weight) body.weightKg = Number(weight);
     if (dob) body.dateOfBirth = dob;
@@ -101,6 +102,9 @@ function ProfileForm({ profile: p }: { profile: ProfileView }) {
 
       <Text style={styles.label}>Measurement units</Text>
       <Chips options={UNITS} value={unit} onChange={setUnit} />
+
+      <Text style={styles.label}>Account timezone (IANA)</Text>
+      <TextInput style={styles.input} value={timezone} onChangeText={setTimezone} placeholder="Africa/Lagos" autoCapitalize="none" />
 
       <Pressable style={[styles.save, saving && { opacity: 0.6 }]} disabled={saving} onPress={() => void onSave()}>
         <Text style={styles.saveText}>{saving ? 'Saving…' : 'Save profile'}</Text>

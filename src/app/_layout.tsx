@@ -1,9 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Redirect, Tabs, useSegments } from 'expo-router';
+import { Redirect, router, Tabs, useSegments } from 'expo-router';
 import { useEffect, useState } from 'react';
+import * as Notifications from 'expo-notifications';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { DiaryProvider } from '../context/DiaryContext';
+import { PushRegistration } from '../components/PushRegistration';
 import { COLORS } from '../../constants/theme';
 import { Provider } from 'react-redux';
 import { store } from '../services/store';
@@ -11,6 +13,11 @@ import { useMeQuery } from '../services/api';
 import WelcomeScreen from './welcome';
 
 const PUBLIC_ROUTES = new Set(['welcome', 'auth', 'forgot-password', 'reset-password', 'verify-email']);
+const NOTIFICATION_ROUTES = new Set(['/diary', '/water', '/weight-log']);
+
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({ shouldPlaySound: true, shouldSetBadge: false, shouldShowBanner: true, shouldShowList: true }),
+});
 
 export default function RootLayout() {
   return (
@@ -26,6 +33,19 @@ function AuthGate() {
   const { data: account, isError: isAccountError, isLoading: isAccountLoading } = useMeQuery();
   const [tokenStatus, setTokenStatus] = useState<'checking' | 'present' | 'missing' | 'error'>('checking');
   const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    const navigate = (notification: Notifications.Notification) => {
+      const url = notification.request.content.data?.url;
+      if (typeof url === 'string' && NOTIFICATION_ROUTES.has(url)) {
+        router.push(url as never);
+      }
+    };
+    const last = Notifications.getLastNotificationResponse();
+    if (last) navigate(last.notification);
+    const subscription = Notifications.addNotificationResponseReceivedListener((response) => navigate(response.notification));
+    return () => subscription.remove();
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -70,6 +90,7 @@ function AuthGate() {
     }
     return (
       <DiaryProvider>
+        <PushRegistration />
         <AppTabs />
       </DiaryProvider>
     );

@@ -2,12 +2,15 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
 import type { Meal } from '../data/meals';
 import { API_URL } from './config';
+import { RefreshCoordinator } from './refreshCoordinator';
 
 export interface DiaryEntry {
   entryId: string;
   meal: Meal;
   addedAt: string;
+  localDate?: string;
 }
+export interface DiarySummary { date: string; entriesCount: number; totals: { calories: number; protein: number; carbs: number; fat: number }; goal: number; remaining: number; }
 export interface User {
   id: string;
   email: string;
@@ -83,9 +86,10 @@ export interface MealPlan {
 export interface ShoppingItem { name: string; unit: string; amount: number; }
 export interface NotificationPreferences {
   userId: string; mealReminders: boolean; waterReminders: boolean; weightReminders: boolean;
-  breakfastTime: string; lunchTime: string; dinnerTime: string;
+  breakfastTime: string; lunchTime: string; dinnerTime: string; waterTime: string; weightTime: string;
 }
 export interface NotificationItem { id: string; type: string; title: string; body: string; readAt: string | null; createdAt: string; }
+export interface NotificationDevice { id: string; platform: string; lastSeenAt: string; }
 export interface AdminUser { id: string; email: string; name: string; role: string; emailVerified: boolean; status: string; createdAt: string; updatedAt: string; }
 export interface AdminStats {
   users: { total: number; suspended: number; verified: number; admins: number };
@@ -115,27 +119,81 @@ const base: typeof rawBase = async (args, api, extra) => {
   }
   return result;
 };
+// A module-level promise coordinates all RTK Query requests in this JS runtime.
+// Refresh-token rotation is single-use, so parallel 401s must share one result.
+const refreshCoordinator = new RefreshCoordinator();
+let authGeneration = 0;
+let authStorageQueue: Promise<void> = Promise.resolve();
+function queueAuthStorageWrite(write: () => Promise<void>): Promise<void> {
+  const operation = authStorageQueue.then(write, write);
+  authStorageQueue = operation.catch(() => undefined);
+  return operation;
+}
+
 const baseWithRefresh: typeof base = async (args, api, extra) => {
+  const accessTokenAtStart = await AsyncStorage.getItem('@macromate/access-token');
   let result = await base(args, api, extra);
   const requestUrl = typeof args === 'string' ? args : args.url;
   if (result.error?.status === 401 && !requestUrl.startsWith('/auth/')) {
-    const refreshToken = await AsyncStorage.getItem('@macromate/refresh-token');
-    if (!refreshToken) return result;
-    const refreshed = await base(
-      { url: '/auth/refresh', method: 'POST', body: { refreshToken } },
-      api,
-      extra
-    );
-    if (refreshed.data && typeof refreshed.data === 'object' && 'accessToken' in refreshed.data) {
-      const session = refreshed.data as Session;
-      await AsyncStorage.multiSet([
-        ['@macromate/access-token', session.accessToken],
-        ['@macromate/refresh-token', session.refreshToken],
-      ]);
-      result = await base(args, api, extra);
-    } else {
-      await AsyncStorage.multiRemove(['@macromate/access-token', '@macromate/refresh-token']);
+    const currentAccessToken = await AsyncStorage.getItem('@macromate/access-token');
+    // A different request already rotated the token after this request started.
+    if (currentAccessToken && currentAccessToken !== accessTokenAtStart) {
+      return base(args, api, extra);
     }
+
+    const refreshed = await refreshCoordinator.run(async () => {
+        const generationAtStart = authGeneration;
+        const refreshToken = await AsyncStorage.getItem('@macromate/refresh-token');
+        if (!refreshToken) {
+          if (generationAtStart !== authGeneration) {
+            await authStorageQueue;
+            return true;
+          }
+          if (generationAtStart === authGeneration) {
+            authGeneration += 1;
+            const generationToClear = authGeneration;
+            await queueAuthStorageWrite(async () => {
+              if (generationToClear === authGeneration) await AsyncStorage.multiRemove(['@macromate/access-token', '@macromate/refresh-token']);
+            });
+          }
+          return false;
+        }
+        const refreshed = await base(
+          { url: '/auth/refresh', method: 'POST', body: { refreshToken } },
+          api,
+          extra,
+        );
+        if (!refreshed.data || typeof refreshed.data !== 'object' || !('accessToken' in refreshed.data)) {
+          if (generationAtStart !== authGeneration) {
+            await authStorageQueue;
+            return true;
+          }
+          authGeneration += 1;
+          const generationToClear = authGeneration;
+          await queueAuthStorageWrite(async () => {
+            if (generationToClear === authGeneration) await AsyncStorage.multiRemove(['@macromate/access-token', '@macromate/refresh-token']);
+          });
+          return false;
+        }
+        if (generationAtStart !== authGeneration) {
+          await authStorageQueue;
+          return true;
+        }
+        const session = refreshed.data as Session;
+        authGeneration += 1;
+        const generationToSave = authGeneration;
+        await queueAuthStorageWrite(async () => {
+          if (generationToSave === authGeneration) {
+            await AsyncStorage.multiSet([
+              ['@macromate/access-token', session.accessToken],
+              ['@macromate/refresh-token', session.refreshToken],
+            ]);
+          }
+        });
+        return true;
+    });
+
+    if (refreshed) result = await base(args, api, extra);
   }
   return result;
 };
@@ -144,7 +202,7 @@ export const api = createApi({
   baseQuery: baseWithRefresh,
   tagTypes: ['Meal', 'Diary', 'Settings', 'Water', 'User', 'Profile', 'Nutrition', 'Weight', 'Analytics', 'Recipe', 'MealPlan', 'Notification'],
   endpoints: (b) => ({
-    register: b.mutation<Session, { name: string; email: string; password: string }>({
+    register: b.mutation<Session, { name: string; email: string; password: string; timezone?: string }>({
       query: (body) => ({ url: '/auth/register', method: 'POST', body }),
       invalidatesTags: ['User', 'Diary', 'Settings', 'Water'],
     }),
@@ -165,10 +223,16 @@ export const api = createApi({
       async onQueryStarted(_arg, { queryFulfilled }) {
         try {
           const { data } = await queryFulfilled;
-          await AsyncStorage.multiSet([
-            ['@macromate/access-token', data.accessToken],
-            ['@macromate/refresh-token', data.refreshToken],
-          ]);
+          authGeneration += 1;
+          const generationToSave = authGeneration;
+          await queueAuthStorageWrite(async () => {
+            if (generationToSave === authGeneration) {
+              await AsyncStorage.multiSet([
+                ['@macromate/access-token', data.accessToken],
+                ['@macromate/refresh-token', data.refreshToken],
+              ]);
+            }
+          });
         } catch {}
       },
       invalidatesTags: ['User', 'Diary', 'Settings', 'Water'],
@@ -179,7 +243,11 @@ export const api = createApi({
         try {
           await queryFulfilled;
         } finally {
-          await AsyncStorage.multiRemove(['@macromate/access-token', '@macromate/refresh-token']);
+          authGeneration += 1;
+          const generationToClear = authGeneration;
+          await queueAuthStorageWrite(async () => {
+            if (generationToClear === authGeneration) await AsyncStorage.multiRemove(['@macromate/access-token', '@macromate/refresh-token']);
+          });
         }
       },
       invalidatesTags: ['User', 'Diary', 'Settings', 'Water'],
@@ -207,6 +275,12 @@ export const api = createApi({
       invalidatesTags: ['Meal'],
     }),
     getDiary: b.query<DiaryEntry[], void>({ query: () => '/diary', providesTags: ['Diary'] }),
+    getDiaryDay: b.query<{ date: string; entries: DiaryEntry[] }, void>({ query: () => '/diary/day', providesTags: ['Diary'] }),
+    getDiarySummary: b.query<DiarySummary, void>({ query: () => '/diary/summary', providesTags: ['Diary', 'Settings'] }),
+    getDiaryHistory: b.query<{ items: DiaryEntry[]; total: number; page: number; pageSize: number }, { page: number; pageSize?: number }>({
+      query: ({ page, pageSize = 50 }) => ({ url: '/diary/history', params: { page, pageSize } }),
+      providesTags: ['Diary'],
+    }),
     addDiary: b.mutation<DiaryEntry, { mealId: string; eatenAt?: string }>({
       query: (body) => ({ url: '/diary', method: 'POST', body }),
       invalidatesTags: ['Diary'],
@@ -243,7 +317,7 @@ export const api = createApi({
     getProfile: b.query<{ profile: ProfileView }, void>({ query: () => '/users/me', providesTags: ['Profile'] }),
     updateProfile: b.mutation<{ profile: ProfileView }, ProfileUpdate>({
       query: (body) => ({ url: '/users/me', method: 'PATCH', body }),
-      invalidatesTags: ['Profile', 'User', 'Settings', 'Nutrition'],
+      invalidatesTags: ['Profile', 'User', 'Settings', 'Nutrition', 'Diary', 'Water', 'Analytics', 'Notification'],
     }),
     deactivateAccount: b.mutation<null, { password: string }>({
       query: (body) => ({ url: '/users/me/deactivate', method: 'POST', body }),
@@ -269,7 +343,7 @@ export const api = createApi({
     }),
     deleteWeight: b.mutation<null, string>({
       query: (id) => ({ url: `/weight/${id}`, method: 'DELETE' }),
-      invalidatesTags: ['Weight'],
+      invalidatesTags: ['Weight', 'Profile', 'Nutrition', 'Analytics', 'User', 'Settings'],
     }),
 
     // --- Analytics ---
@@ -296,10 +370,20 @@ export const api = createApi({
       query: ({ planId, ...body }) => ({ url: `/meal-plans/${planId}/entries`, method: 'POST', body }),
       invalidatesTags: (_r, _e, { planId }) => [{ type: 'MealPlan', id: planId }, 'MealPlan'],
     }),
-    getShoppingList: b.query<ShoppingItem[], string>({ query: (id) => `/meal-plans/${id}/shopping-list`, transformResponse: (r: { items: ShoppingItem[] }) => r.items }),
+    removePlanEntry: b.mutation<null, { planId: string; entryId: string }>({
+      query: ({ planId, entryId }) => ({ url: `/meal-plans/${planId}/entries/${entryId}`, method: 'DELETE' }),
+      invalidatesTags: (_r, _e, { planId }) => [{ type: 'MealPlan', id: planId }, 'MealPlan'],
+    }),
+    getShoppingList: b.query<ShoppingItem[], string>({ query: (id) => `/meal-plans/${id}/shopping-list`, transformResponse: (r: { items: ShoppingItem[] }) => r.items, providesTags: (_r, _e, id) => [{ type: 'MealPlan', id }] }),
 
     // --- Notifications ---
     getNotifPrefs: b.query<NotificationPreferences, void>({ query: () => '/notifications/preferences', providesTags: ['Notification'] }),
+    registerNotificationDevice: b.mutation<{ id: string; platform: string }, { pushToken: string; platform: 'android' | 'ios'; deviceName?: string }>({
+      query: (body) => ({ url: '/notifications/devices', method: 'POST', body }),
+    }),
+    unregisterNotificationDevice: b.mutation<null, string>({
+      query: (id) => ({ url: `/notifications/devices/${id}`, method: 'DELETE' }),
+    }),
     updateNotifPrefs: b.mutation<NotificationPreferences, Partial<NotificationPreferences>>({
       query: (body) => ({ url: '/notifications/preferences', method: 'PATCH', body }),
       invalidatesTags: ['Notification'],
@@ -330,6 +414,10 @@ export const {
   useUpdateMealMutation,
   useDeleteMealMutation,
   useGetDiaryQuery,
+  useGetDiaryDayQuery,
+  useGetDiarySummaryQuery,
+  useGetDiaryHistoryQuery,
+  useLazyGetDiaryHistoryQuery,
   useAddDiaryMutation,
   useUpdateDiaryMutation,
   useDeleteDiaryMutation,
@@ -360,8 +448,11 @@ export const {
   useCreateMealPlanMutation,
   useDeleteMealPlanMutation,
   useAddPlanEntryMutation,
+  useRemovePlanEntryMutation,
   useGetShoppingListQuery,
   useGetNotifPrefsQuery,
+  useRegisterNotificationDeviceMutation,
+  useUnregisterNotificationDeviceMutation,
   useUpdateNotifPrefsMutation,
   useGetNotificationsQuery,
   useSendTestNotificationMutation,
