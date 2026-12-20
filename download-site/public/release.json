@@ -1,12 +1,14 @@
 {
-  "available": false,
-  "message": "The first public Android release has not been published yet.",
-  "version": null,
-  "versionCode": null,
-  "releaseDate": null,
-  "downloadUrl": null,
-  "fileSizeBytes": null,
-  "sha256": null,
-  "minimumAndroid": "Android 7.0 or later",
-  "releaseNotes": []
+  "available": true,
+  "version": "1.0.0",
+  "versionCode": 2,
+  "releaseDate": "2026-12-20",
+  "downloadUrl": "https://github.com/elijah571/macro/releases/download/v1.0.0/application-a44aca7e-6a57-49c9-9a4f-6b8bc19635e2.apk",
+  "fileSizeBytes": 104300860,
+  "sha256": "3ce3201ee7d6694847487c78aab984c1d137d5ecd546d959205c5d66e60d31ee",
+  "minimumAndroid": "Android 7.0 (API 24)",
+  "releaseNotes": [
+    "First public Android release of Macro.",
+    "Track calories, meals, nutrition goals, and progress with backend-powered account sync."
+  ]
 }

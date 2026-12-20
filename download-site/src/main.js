@@ -2,7 +2,10 @@ import QRCode from 'qrcode';
 import './style.css';
 
 const $ = (selector) => document.querySelector(selector);
-const releaseManifestUrl = `${import.meta.env.VITE_DOWNLOAD_BASE_URL}/release.json`;
+const downloadBaseUrl = import.meta.env.VITE_DOWNLOAD_BASE_URL?.replace(/\/+$/, '');
+const releaseManifestUrl = downloadBaseUrl
+  ? `${downloadBaseUrl}/release.json`
+  : new URL('./release.json', window.location.href).toString();
 const formatBytes = (bytes) => {
   if (!Number.isFinite(bytes) || bytes <= 0) return '';
   const mb = bytes / (1024 * 1024);
@@ -24,7 +27,6 @@ async function loadRelease() {
   const state = $('#release-state');
   const button = $('#download-button');
   try {
-    if (!import.meta.env.VITE_DOWNLOAD_BASE_URL) throw new Error('Download service is not configured.');
     const response = await fetch(releaseManifestUrl, { cache: 'no-store' });
     if (!response.ok) throw new Error(`Release metadata request failed (${response.status}).`);
     const release = await response.json();
