@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ScrollView, StyleSheet, Text, View, Pressable } from 'react-native';
 import { COLORS } from '../../constants/theme';
 import { useMeQuery, useLogoutMutation, useUnregisterNotificationDeviceMutation } from '../services/api';
+import { getRefreshToken, clearTokens } from '../services/authTokens';
 
 type MenuItem = { label: string; icon: keyof typeof Ionicons.glyphMap; route: string; hint: string };
 
@@ -26,7 +27,7 @@ export default function ProfileScreen() {
   const router = useRouter();
 
   async function handleLogout() {
-    const refreshToken = await AsyncStorage.getItem('@macromate/refresh-token');
+    const refreshToken = await getRefreshToken();
     const deviceId = await AsyncStorage.getItem('@macromate/push-device-id');
     try {
       if (deviceId) {
@@ -34,7 +35,7 @@ export default function ProfileScreen() {
       }
       await logout({ refreshToken: refreshToken ?? undefined }).unwrap();
     } catch {
-      await AsyncStorage.multiRemove(['@macromate/access-token', '@macromate/refresh-token']);
+      await clearTokens();
     } finally {
       await AsyncStorage.removeItem('@macromate/push-device-id');
     }

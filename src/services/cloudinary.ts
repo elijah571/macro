@@ -1,5 +1,5 @@
 import * as ImagePicker from 'expo-image-picker';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getAccessToken } from './authTokens';
 import { API_URL } from './config';
 
 type Resource = 'meal' | 'recipe';
@@ -22,7 +22,7 @@ export async function chooseAndUploadImage(resource: Resource): Promise<string |
   });
   if (result.canceled || !result.assets[0]) return null;
   const asset = result.assets[0];
-  const token = await AsyncStorage.getItem('@macromate/access-token');
+  const token = await getAccessToken();
   if (!token) throw new Error('Sign in before uploading an image.');
 
   const signedResponse = await fetch(`${API_URL}/uploads/cloudinary/signature`, {
