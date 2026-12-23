@@ -317,7 +317,7 @@ export const api = createApi({
     getProfile: b.query<{ profile: ProfileView }, void>({ query: () => '/users/me', providesTags: ['Profile'] }),
     updateProfile: b.mutation<{ profile: ProfileView }, ProfileUpdate>({
       query: (body) => ({ url: '/users/me', method: 'PATCH', body }),
-      invalidatesTags: ['Profile', 'User', 'Settings', 'Nutrition', 'Diary', 'Water', 'Analytics', 'Notification'],
+      invalidatesTags: ['Profile', 'User', 'Settings', 'Nutrition', 'Diary', 'Water', 'Analytics', 'Notification', 'NotificationPreferences'],
     }),
     deactivateAccount: b.mutation<null, { password: string }>({
       query: (body) => ({ url: '/users/me/deactivate', method: 'POST', body }),
