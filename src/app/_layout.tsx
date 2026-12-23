@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getAccessToken } from '../services/authTokens';
 import { Redirect, router, Tabs, useSegments } from 'expo-router';
 import { useEffect, useState } from 'react';
 import * as Notifications from 'expo-notifications';
@@ -50,7 +50,7 @@ function AuthGate() {
 
   useEffect(() => {
     let active = true;
-    void AsyncStorage.getItem('@macromate/access-token')
+    void getAccessToken()
       .then((token) => {
         if (active) setTokenStatus(token ? 'present' : 'missing');
       })
