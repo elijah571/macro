@@ -2,16 +2,20 @@ import { useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useDispatch } from 'react-redux';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { COLORS } from '../../constants/theme';
 import {
+  api,
   useGetProfileQuery,
   useDeactivateAccountMutation,
   useDeleteAccountMutation,
 } from '../services/api';
+import type { AppDispatch } from '../services/store';
 
 export default function AccountScreen() {
   const router = useRouter();
+  const dispatch = useDispatch<AppDispatch>();
   const { data } = useGetProfileQuery();
   const [deactivate] = useDeactivateAccountMutation();
   const [deleteAccount] = useDeleteAccountMutation();
@@ -20,6 +24,7 @@ export default function AccountScreen() {
 
   async function clearAndExit() {
     await AsyncStorage.multiRemove(['@macromate/access-token', '@macromate/refresh-token']);
+    dispatch(api.util.resetApiState());
     router.replace('/auth');
   }
 

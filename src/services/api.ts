@@ -200,7 +200,7 @@ const baseWithRefresh: typeof base = async (args, api, extra) => {
 export const api = createApi({
   reducerPath: 'api',
   baseQuery: baseWithRefresh,
-  tagTypes: ['Meal', 'Diary', 'Settings', 'Water', 'User', 'Profile', 'Nutrition', 'Weight', 'Analytics', 'Recipe', 'MealPlan', 'Notification'],
+  tagTypes: ['Meal', 'Diary', 'Settings', 'Water', 'User', 'Profile', 'Nutrition', 'Weight', 'Analytics', 'Recipe', 'MealPlan', 'Notification', 'NotificationPreferences', 'AdminUsers', 'AdminStats'],
   endpoints: (b) => ({
     register: b.mutation<Session, { name: string; email: string; password: string; timezone?: string }>({
       query: (body) => ({ url: '/auth/register', method: 'POST', body }),
@@ -377,7 +377,7 @@ export const api = createApi({
     getShoppingList: b.query<ShoppingItem[], string>({ query: (id) => `/meal-plans/${id}/shopping-list`, transformResponse: (r: { items: ShoppingItem[] }) => r.items, providesTags: (_r, _e, id) => [{ type: 'MealPlan', id }] }),
 
     // --- Notifications ---
-    getNotifPrefs: b.query<NotificationPreferences, void>({ query: () => '/notifications/preferences', providesTags: ['Notification'] }),
+    getNotifPrefs: b.query<NotificationPreferences, void>({ query: () => '/notifications/preferences', providesTags: ['NotificationPreferences'] }),
     registerNotificationDevice: b.mutation<{ id: string; platform: string }, { pushToken: string; platform: 'android' | 'ios'; deviceName?: string }>({
       query: (body) => ({ url: '/notifications/devices', method: 'POST', body }),
     }),
@@ -386,17 +386,32 @@ export const api = createApi({
     }),
     updateNotifPrefs: b.mutation<NotificationPreferences, Partial<NotificationPreferences>>({
       query: (body) => ({ url: '/notifications/preferences', method: 'PATCH', body }),
-      invalidatesTags: ['Notification'],
+      invalidatesTags: ['NotificationPreferences'],
+      async onQueryStarted(patch, { dispatch, queryFulfilled }) {
+        const optimistic = dispatch(api.util.updateQueryData('getNotifPrefs', undefined, (draft) => {
+          Object.assign(draft, patch);
+        }));
+        try {
+          const { data } = await queryFulfilled;
+          dispatch(api.util.updateQueryData('getNotifPrefs', undefined, (draft) => {
+            for (const key of Object.keys(patch) as (keyof NotificationPreferences)[]) {
+              Object.assign(draft, { [key]: data[key] });
+            }
+          }));
+        } catch {
+          optimistic.undo();
+        }
+      },
     }),
     getNotifications: b.query<{ items: NotificationItem[]; unread: number }, void>({ query: () => '/notifications', providesTags: ['Notification'] }),
     sendTestNotification: b.mutation<{ queued: boolean }, void>({ query: () => ({ url: '/notifications/test', method: 'POST' }), invalidatesTags: ['Notification'] }),
     markAllRead: b.mutation<{ marked: number }, void>({ query: () => ({ url: '/notifications/read-all', method: 'POST' }), invalidatesTags: ['Notification'] }),
 
     // --- Admin ---
-    adminStats: b.query<AdminStats, void>({ query: () => '/admin/stats' }),
-    adminUsers: b.query<{ items: AdminUser[] }, { search?: string } | void>({ query: (params) => ({ url: '/admin/users', params: params ?? undefined }) }),
-    adminSuspend: b.mutation<AdminUser, string>({ query: (id) => ({ url: `/admin/users/${id}/suspend`, method: 'POST' }) }),
-    adminReactivate: b.mutation<AdminUser, string>({ query: (id) => ({ url: `/admin/users/${id}/reactivate`, method: 'POST' }) }),
+    adminStats: b.query<AdminStats, void>({ query: () => '/admin/stats', providesTags: ['AdminStats'] }),
+    adminUsers: b.query<{ items: AdminUser[] }, { search?: string } | void>({ query: (params) => ({ url: '/admin/users', params: params ?? undefined }), providesTags: ['AdminUsers'] }),
+    adminSuspend: b.mutation<AdminUser, string>({ query: (id) => ({ url: `/admin/users/${id}/suspend`, method: 'POST' }), invalidatesTags: ['AdminUsers', 'AdminStats'] }),
+    adminReactivate: b.mutation<AdminUser, string>({ query: (id) => ({ url: `/admin/users/${id}/reactivate`, method: 'POST' }), invalidatesTags: ['AdminUsers', 'AdminStats'] }),
   }),
 });
 export const {

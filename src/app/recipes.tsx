@@ -6,8 +6,10 @@ import { COLORS } from '../../constants/theme';
 import { useGetRecipesQuery, useCreateRecipeMutation, type RecipeIngredient } from '../services/api';
 import { chooseAndUploadImage } from '../services/cloudinary';
 
-type Draft = Omit<RecipeIngredient, 'id'>;
-const emptyIng = (): Draft => ({ name: '', amount: 0, unit: 'g', calories: 0, protein: 0, carbs: 0, fat: 0 });
+type Draft = Omit<RecipeIngredient, 'id' | 'amount' | 'calories' | 'protein' | 'carbs' | 'fat'> & {
+  amount: string; calories: string; protein: string; carbs: string; fat: string;
+};
+const emptyIng = (): Draft => ({ name: '', amount: '', unit: 'g', calories: '', protein: '', carbs: '', fat: '' });
 
 export default function RecipesScreen() {
   const router = useRouter();
@@ -31,13 +33,34 @@ export default function RecipesScreen() {
       Alert.alert('Name required', 'Give your recipe a name.');
       return;
     }
+    const servingCount = Number(servings);
+    if (!Number.isFinite(servingCount) || servingCount <= 0) {
+      Alert.alert('Invalid servings', 'Enter a servings amount greater than zero.');
+      return;
+    }
     const cleaned = ingredients.filter((i) => i.name.trim());
+    if (cleaned.length === 0) {
+      Alert.alert('Add an ingredient', 'Add at least one ingredient to your recipe.');
+      return;
+    }
+    const numericIngredients = cleaned.map((i) => ({
+      ...i,
+      amount: Number(i.amount),
+      calories: Number(i.calories || 0),
+      protein: Number(i.protein || 0),
+      carbs: Number(i.carbs || 0),
+      fat: Number(i.fat || 0),
+    }));
+    if (numericIngredients.some((i) => !Number.isFinite(i.amount) || i.amount <= 0 || !i.unit.trim() || [i.calories, i.protein, i.carbs, i.fat].some((v) => !Number.isFinite(v) || v < 0))) {
+      Alert.alert('Check ingredient values', 'Each ingredient needs an amount greater than zero and valid non-negative nutrition values.');
+      return;
+    }
     try {
       await createRecipe({
         name: name.trim(),
-        servings: Number(servings) || 1,
+        servings: servingCount,
         image,
-        ingredients: cleaned.map((i) => ({ ...i, amount: Number(i.amount) || 0, calories: Number(i.calories) || 0, protein: Number(i.protein) || 0, carbs: Number(i.carbs) || 0, fat: Number(i.fat) || 0 })),
+        ingredients: numericIngredients,
       }).unwrap();
       setCreating(false);
       setName('');
@@ -77,10 +100,14 @@ export default function RecipesScreen() {
             <View key={i} style={styles.ingBlock}>
               <TextInput style={styles.input} value={ing.name} onChangeText={(v) => setIng(i, { name: v })} placeholder={`Ingredient ${i + 1} name`} />
               <View style={styles.ingRow}>
-                <TextInput style={styles.ingInput} value={String(ing.calories || '')} onChangeText={(v) => setIng(i, { calories: Number(v) || 0 })} keyboardType="decimal-pad" placeholder="kcal" />
-                <TextInput style={styles.ingInput} value={String(ing.protein || '')} onChangeText={(v) => setIng(i, { protein: Number(v) || 0 })} keyboardType="decimal-pad" placeholder="P" />
-                <TextInput style={styles.ingInput} value={String(ing.carbs || '')} onChangeText={(v) => setIng(i, { carbs: Number(v) || 0 })} keyboardType="decimal-pad" placeholder="C" />
-                <TextInput style={styles.ingInput} value={String(ing.fat || '')} onChangeText={(v) => setIng(i, { fat: Number(v) || 0 })} keyboardType="decimal-pad" placeholder="F" />
+                <TextInput style={styles.ingInput} value={ing.amount} onChangeText={(v) => setIng(i, { amount: v })} keyboardType="decimal-pad" placeholder="Amount" accessibilityLabel={`Ingredient ${i + 1} amount`} />
+                <TextInput style={styles.ingInput} value={ing.unit} onChangeText={(v) => setIng(i, { unit: v })} placeholder="Unit (g)" accessibilityLabel={`Ingredient ${i + 1} unit`} />
+              </View>
+              <View style={styles.ingRow}>
+                <TextInput style={styles.ingInput} value={ing.calories} onChangeText={(v) => setIng(i, { calories: v })} keyboardType="decimal-pad" placeholder="kcal" />
+                <TextInput style={styles.ingInput} value={ing.protein} onChangeText={(v) => setIng(i, { protein: v })} keyboardType="decimal-pad" placeholder="P" />
+                <TextInput style={styles.ingInput} value={ing.carbs} onChangeText={(v) => setIng(i, { carbs: v })} keyboardType="decimal-pad" placeholder="C" />
+                <TextInput style={styles.ingInput} value={ing.fat} onChangeText={(v) => setIng(i, { fat: v })} keyboardType="decimal-pad" placeholder="F" />
               </View>
             </View>
           ))}

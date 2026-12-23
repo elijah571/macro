@@ -74,7 +74,7 @@ export default function WaterScreen() {
         <Ionicons name="information-circle-outline" size={22} color={COLORS.primary} />
 
         <Text style={styles.noteText}>
-          Your water intake is saved locally on your device. Your hydration needs may differ
+          Your water intake is saved to your Macro account. Your hydration needs may differ
           depending on your activity, environment and health.
         </Text>
       </View>

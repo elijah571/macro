@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { COLORS } from '../../constants/theme';
 import {
   useAdminStatsQuery,
@@ -17,6 +17,15 @@ export default function AdminScreen() {
   const { data: users } = useAdminUsersQuery(search ? { search } : undefined);
   const [suspend] = useAdminSuspendMutation();
   const [reactivate] = useAdminReactivateMutation();
+
+  async function changeStatus(id: string, action: 'suspend' | 'reactivate') {
+    try {
+      if (action === 'suspend') await suspend(id).unwrap();
+      else await reactivate(id).unwrap();
+    } catch {
+      Alert.alert('Could not update account', 'The user status was not changed. Please try again.');
+    }
+  }
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
@@ -52,11 +61,11 @@ export default function AdminScreen() {
             <Text style={[styles.userStatus, u.status !== 'active' && { color: COLORS.danger }]}>{u.status}</Text>
           </View>
           {u.status === 'suspended' ? (
-            <Pressable style={styles.reactivateBtn} onPress={() => void reactivate(u.id)}>
+            <Pressable style={styles.reactivateBtn} onPress={() => void changeStatus(u.id, 'reactivate')}>
               <Text style={styles.reactivateText}>Reactivate</Text>
             </Pressable>
           ) : (
-            <Pressable style={styles.suspendBtn} onPress={() => void suspend(u.id)}>
+            <Pressable style={styles.suspendBtn} onPress={() => void changeStatus(u.id, 'suspend')}>
               <Text style={styles.suspendText}>Suspend</Text>
             </Pressable>
           )}

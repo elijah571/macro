@@ -6,7 +6,18 @@ import { COLORS } from '../../constants/theme';
 import { useGetMealPlansQuery, useCreateMealPlanMutation, useDeleteMealPlanMutation } from '../services/api';
 
 function todayISO(): string {
-  return new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function isValidDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split('-').map(Number);
+  const parsed = new Date(year, month - 1, day);
+  return parsed.getFullYear() === year && parsed.getMonth() === month - 1 && parsed.getDate() === day;
 }
 
 export default function MealPlansScreen() {
@@ -23,8 +34,8 @@ export default function MealPlansScreen() {
       Alert.alert('Name required', 'Give your plan a name.');
       return;
     }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
-      Alert.alert('Invalid date', 'Use YYYY-MM-DD.');
+    if (!isValidDate(startDate)) {
+      Alert.alert('Invalid date', 'Enter a real date in YYYY-MM-DD format.');
       return;
     }
     try {

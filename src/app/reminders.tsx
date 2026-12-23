@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { COLORS } from '../../constants/theme';
 import {
@@ -15,8 +15,14 @@ import { PushRegistrationError, usePushDeviceRegistration } from '../hooks/usePu
 
 export default function RemindersScreen() {
   const router = useRouter();
-  const { data: prefs } = useGetNotifPrefsQuery();
+  const { data: prefs, isError: prefsError, isLoading: prefsLoading, refetch: refetchPrefs } = useGetNotifPrefsQuery(undefined, {
+    refetchOnMountOrArgChange: true,
+  });
   const [update] = useUpdateNotifPrefsMutation();
+  const [updateMeal] = useUpdateNotifPrefsMutation();
+  const [updateWater] = useUpdateNotifPrefsMutation();
+  const [updateWeight] = useUpdateNotifPrefsMutation();
+  const pendingSwitches = useRef(new Set<'mealReminders' | 'waterReminders' | 'weightReminders'>());
   const { data: history } = useGetNotificationsQuery();
   const [sendTest, { isLoading: sending }] = useSendTestNotificationMutation();
   const [markAllRead] = useMarkAllReadMutation();
@@ -40,8 +46,28 @@ export default function RemindersScreen() {
     }
   }
 
+  async function saveSwitch(
+    key: 'mealReminders' | 'waterReminders' | 'weightReminders',
+    label: string,
+    save: () => Promise<NotificationPreferences>,
+  ) {
+    if (pendingSwitches.current.has(key)) return;
+    pendingSwitches.current.add(key);
+    try {
+      await save();
+    } catch (error) {
+      console.error('[reminders] Failed to save ' + label, error);
+      Alert.alert('Reminder setting not saved', 'Could not update ' + label.toLowerCase() + '. Your previous setting has been restored. Please try again.');
+    } finally {
+      pendingSwitches.current.delete(key);
+    }
+  }
+
   function set(patch: Partial<NotificationPreferences>) {
-    void update(patch);
+    void update(patch).unwrap().catch((error) => {
+      console.error('[reminders] Failed to save reminder times', error);
+      Alert.alert('Reminder time not saved', 'Could not save that reminder time. Please try again.');
+    });
   }
 
   async function onTest() {
@@ -63,16 +89,47 @@ export default function RemindersScreen() {
       <View style={styles.card}>
         <View style={styles.toggleRow}>
           <Text style={styles.toggleLabel}>Meal reminders</Text>
-          <Switch value={prefs?.mealReminders ?? false} onValueChange={(v) => set({ mealReminders: v })} trackColor={{ true: COLORS.primary }} />
+          <Switch
+            value={prefs?.mealReminders ?? false}
+            disabled={!prefs || prefsLoading}
+            onValueChange={(value) => void saveSwitch('mealReminders', 'Meal reminders', () => updateMeal({ mealReminders: value }).unwrap())}
+            trackColor={{ false: COLORS.textMuted, true: COLORS.primary }}
+            thumbColor={COLORS.surface}
+            ios_backgroundColor={COLORS.textMuted}
+            accessibilityLabel="Meal reminders"
+          />
         </View>
         <View style={styles.toggleRow}>
           <Text style={styles.toggleLabel}>Water reminders</Text>
-          <Switch value={prefs?.waterReminders ?? false} onValueChange={(v) => set({ waterReminders: v })} trackColor={{ true: COLORS.primary }} />
+          <Switch
+            value={prefs?.waterReminders ?? false}
+            disabled={!prefs || prefsLoading}
+            onValueChange={(value) => void saveSwitch('waterReminders', 'Water reminders', () => updateWater({ waterReminders: value }).unwrap())}
+            trackColor={{ false: COLORS.textMuted, true: COLORS.primary }}
+            thumbColor={COLORS.surface}
+            ios_backgroundColor={COLORS.textMuted}
+            accessibilityLabel="Water reminders"
+          />
         </View>
         <View style={[styles.toggleRow, { borderBottomWidth: 0 }]}>
           <Text style={styles.toggleLabel}>Weight reminders</Text>
-          <Switch value={prefs?.weightReminders ?? false} onValueChange={(v) => set({ weightReminders: v })} trackColor={{ true: COLORS.primary }} />
+          <Switch
+            value={prefs?.weightReminders ?? false}
+            disabled={!prefs || prefsLoading}
+            onValueChange={(value) => void saveSwitch('weightReminders', 'Weight reminders', () => updateWeight({ weightReminders: value }).unwrap())}
+            trackColor={{ false: COLORS.textMuted, true: COLORS.primary }}
+            thumbColor={COLORS.surface}
+            ios_backgroundColor={COLORS.textMuted}
+            accessibilityLabel="Weight reminders"
+          />
         </View>
+        {prefsLoading && <Text style={styles.preferenceStatus}>Loading saved reminder settings…</Text>}
+        {prefsError && (
+          <View style={styles.preferenceError}>
+            <Text style={styles.preferenceStatus}>Could not load your saved reminder settings.</Text>
+            <Pressable onPress={() => void refetchPrefs()}><Text style={styles.retry}>Try again</Text></Pressable>
+          </View>
+        )}
       </View>
 
       <Text style={styles.sectionTitle}>Meal reminder times</Text>
@@ -134,6 +191,9 @@ const styles = StyleSheet.create({
   card: { backgroundColor: COLORS.surface, borderRadius: 14, paddingHorizontal: 16 },
   toggleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: COLORS.divider },
   toggleLabel: { fontSize: 15, color: COLORS.textStrong, fontWeight: '600' },
+  preferenceError: { paddingVertical: 10 },
+  preferenceStatus: { color: COLORS.textSecondary, fontSize: 13 },
+  retry: { color: COLORS.primary, fontSize: 13, fontWeight: '700', marginTop: 5 },
   sectionTitle: { fontSize: 18, fontWeight: 'bold', color: COLORS.text, marginTop: 26, marginBottom: 12 },
   timeRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: COLORS.divider },
   timeInput: { backgroundColor: COLORS.pageBackground, borderWidth: 1, borderColor: COLORS.inputBorder, borderRadius: 8, paddingHorizontal: 14, paddingVertical: 8, color: COLORS.textStrong, width: 90, textAlign: 'center' },

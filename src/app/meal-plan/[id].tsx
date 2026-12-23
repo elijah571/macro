@@ -14,6 +14,13 @@ import {
 
 const CATEGORIES = ['Breakfast', 'Lunch', 'Dinner', 'Snacks'];
 
+function isValidDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split('-').map(Number);
+  const parsed = new Date(year, month - 1, day);
+  return parsed.getFullYear() === year && parsed.getMonth() === month - 1 && parsed.getDate() === day;
+}
+
 export default function MealPlanDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
@@ -37,8 +44,8 @@ export default function MealPlanDetailScreen() {
   }
 
   async function onAdd() {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      Alert.alert('Invalid date', 'Use YYYY-MM-DD.');
+    if (!isValidDate(date)) {
+      Alert.alert('Invalid date', 'Enter a real date in YYYY-MM-DD format.');
       return;
     }
     const quantity = Number(servings);

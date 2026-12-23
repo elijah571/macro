@@ -29,7 +29,15 @@ export default function CreateMealScreen() {
     }
     try {
       const meal = await createMeal({ name: name.trim(), description: description.trim(), calories: values[0], protein: values[1], carbs: values[2], fat: values[3], category, image, ingredients: [], instructions: [] }).unwrap();
-      await addDiary({ mealId: meal.id }).unwrap(); router.replace('/diary');
+      try {
+        await addDiary({ mealId: meal.id }).unwrap();
+        router.replace('/diary');
+      } catch (error) {
+        console.error('[meal] Meal was saved but could not be added to the diary', error);
+        Alert.alert('Meal saved', 'Your meal is in Explore, but it could not be added to today’s diary. You can add it later.', [
+          { text: 'Open Explore', onPress: () => router.replace('/explore') },
+        ]);
+      }
     } catch (error) { const e = error as { data?: { message?: string } }; Alert.alert('Could not save meal', e.data?.message ?? 'Sign in to create a custom meal.'); }
   }
 
