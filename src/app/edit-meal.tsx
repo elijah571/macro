@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Platform,
@@ -14,8 +15,8 @@ import {
 } from 'react-native';
 
 import type { DiaryEntry } from '../context/DiaryContext';
-import type { Meal, MealCategory } from '../data/meals';
-import { useCreateMealMutation, useGetDiaryQuery, useUpdateDiaryMutation } from '../services/api';
+import type { MealCategory } from '../data/meals';
+import { useCreateMealMutation, useGetDiaryQuery, useGetMealQuery, useUpdateDiaryMutation, useUpdateMealMutation } from '../services/api';
 import { COLORS, SPACING } from '../../constants/theme';
 
 const categories: MealCategory[] = ['Breakfast', 'Lunch', 'Dinner', 'Snacks'];
@@ -23,8 +24,18 @@ const categories: MealCategory[] = ['Breakfast', 'Lunch', 'Dinner', 'Snacks'];
 export default function EditMealScreen() {
   const router = useRouter();
   const { entryId } = useLocalSearchParams<{ entryId: string }>();
-  const { data: entries = [] } = useGetDiaryQuery();
+  const { data: entries = [], isLoading } = useGetDiaryQuery();
   const entry = entries.find((item) => item.entryId === entryId);
+
+  // Don't flash "Meal Not Found" while the diary is still loading.
+  if (isLoading && !entry) {
+    return (
+      <View style={styles.notFoundContainer}>
+        <ActivityIndicator color={COLORS.primary} />
+        <Text style={[styles.notFoundText, { marginTop: 12 }]}>Loading meal…</Text>
+      </View>
+    );
+  }
 
   if (!entry) {
     return (
@@ -45,7 +56,13 @@ export default function EditMealScreen() {
 function EditMealForm({ entry }: { entry: DiaryEntry }) {
   const router = useRouter();
   const [createMeal] = useCreateMealMutation();
+  const [updateMeal] = useUpdateMealMutation();
   const [updateDiary] = useUpdateDiaryMutation();
+  // The live meal tells us whether the current user owns it (isCustom).
+  const { data: liveMeal } = useGetMealQuery(entry.meal.id);
+  // Once we have made a personal copy in this session, reuse it so repeated
+  // saves update that copy instead of creating more meals.
+  const personalCopyId = useRef<string | null>(null);
   const meal = entry.meal;
 
   const [name, setName] = useState(() => meal.name);
@@ -92,20 +109,37 @@ function EditMealForm({ entry }: { entry: DiaryEntry }) {
 
     setIsSaving(true);
 
-    try {
-      const updatedMeal: Meal = {
-        ...entry.meal,
-        name: trimmedName,
-        description: trimmedDescription,
-        calories: parsedCalories,
-        protein: parsedProtein,
-        carbs: parsedCarbs,
-        fat: parsedFat,
-        category,
-      };
+    const fields = {
+      name: trimmedName,
+      description: trimmedDescription,
+      calories: parsedCalories,
+      protein: parsedProtein,
+      carbs: parsedCarbs,
+      fat: parsedFat,
+      category,
+    };
 
-      const savedMeal = await createMeal(updatedMeal).unwrap();
-      await updateDiary({ id: entry.entryId, mealId: savedMeal.id, eatenAt: entry.addedAt }).unwrap();
+    try {
+      let mealId: string;
+      if (personalCopyId.current) {
+        // Already made a personal copy this session — keep updating it.
+        mealId = (await updateMeal({ id: personalCopyId.current, body: fields }).unwrap()).id;
+      } else if (liveMeal?.isCustom) {
+        // The user owns this meal: update it in place, no new meal created.
+        mealId = (await updateMeal({ id: entry.meal.id, body: fields }).unwrap()).id;
+      } else {
+        // Global meal: make exactly one personal copy and remember it.
+        const copy = await createMeal({
+          ...fields,
+          image: entry.meal.image,
+          ingredients: entry.meal.ingredients,
+          instructions: entry.meal.instructions,
+        }).unwrap();
+        personalCopyId.current = copy.id;
+        mealId = copy.id;
+      }
+      // Re-point / re-snapshot the diary entry to the saved meal.
+      await updateDiary({ id: entry.entryId, mealId, eatenAt: entry.addedAt }).unwrap();
       Alert.alert('Meal Updated', 'Your meal has been successfully updated.', [
         { text: 'Done', onPress: () => router.back() },
       ]);
