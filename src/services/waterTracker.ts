@@ -1,92 +1,149 @@
 /**
  * Water accumulation logic, extracted from DiaryContext so it can be unit-tested
- * without React or RTK Query. The UI shows the running total immediately on
- * every tap (optimistic), while the actual network writes are serialized so the
- * server always receives a consistent sequence and the correct final total.
+ * without React or RTK Query.
  *
- * Design goals (verified in scripts/waterTracker.check.ts):
- *  1. Several fast taps each update the display at once — no tap waits for a
- *     previous network round-trip before it is shown.
- *  2. The persisted total is correct (the last absolute value wins).
- *  3. A failed write rolls the display back to the last server-confirmed total.
+ * Each tap is sent as an independent DELTA to POST /water/today/add, so a failed
+ * tap only drops that tap — the screen and the server never disagree, and the
+ * next tap still saves the right total. The display is always
+ *   last server total + sum of not-yet-saved taps.
+ * A full reset uses PUT /water/today with 0 (the only absolute write).
+ *
+ * Verified in scripts/waterTracker.check.ts:
+ *  - several fast taps each show immediately;
+ *  - the first / a middle / the last / all taps failing each leave the screen
+ *    equal to the server and the next tap correct;
+ *  - taps before the first load still work and reconcile;
+ *  - a new day / a different user is adopted when idle;
+ *  - many failures raise a single error, not one per tap.
  */
 export interface WaterTrackerDeps {
-  /** The server-confirmed total (ml) at creation time. */
+  /** The server-confirmed total (ml) at creation time (0 if not loaded yet). */
   initialTotal: number;
-  /** Update what the user sees now (e.g. patch the getWater cache). Synchronous. */
+  /** Render the number the user should see now (server total + unsaved taps). */
   showTotal: (amountMl: number) => void;
-  /** Persist an absolute total; resolves with the saved total. */
-  persist: (amountMl: number) => Promise<{ amountMl: number }>;
-  /** Called when a write fails (after the display has been rolled back). */
-  onError?: (error: unknown) => void;
-  /** Called once no writes are in flight (e.g. to refresh the dashboard). */
+  /** POST a delta to /water/today/add; resolves with the new absolute total. */
+  addDelta: (amountMl: number) => Promise<{ amountMl: number }>;
+  /** PUT /water/today with 0; resolves with the new absolute total (0). */
+  resetTotal: () => Promise<{ amountMl: number }>;
+  /** Called once per drain when one or more writes failed (single alert). */
+  onError?: () => void;
+  /** Called whenever the queue drains (e.g. to refresh the dashboard). */
   onDrain?: () => void;
 }
 
 export interface WaterTracker {
-  /** Apply a change to the running total (e.g. current => current + 250). */
-  change: (next: (current: number) => number) => void;
-  /** Re-sync the running total from the server when idle (no writes pending). */
+  /** Record a tap of `delta` ml (ignored if not a positive number). */
+  addWater: (delta: number) => void;
+  /** Reset today's intake to 0 (absolute write), cancelling pending taps. */
+  reset: () => void;
+  /** Adopt the server's total when idle (initial load, new day, user change). */
   syncFromServer: (amountMl: number) => void;
-  /** Number of writes currently queued or in flight. */
-  readonly pending: number;
-  /** The current optimistic total shown to the user. */
-  readonly displayed: number;
-  /** The last total the server accepted (updated after each successful write). */
-  readonly confirmed: number;
+  /** What the user currently sees: max(0, serverTotal + unsaved). */
+  readonly display: number;
+  /** The last total the server confirmed. */
+  readonly serverTotal: number;
+  /** Sum of taps not yet confirmed by the server. */
+  readonly unsaved: number;
+  /** Writes currently queued or in flight. */
+  readonly inFlight: number;
 }
 
 export function createWaterTracker(deps: WaterTrackerDeps): WaterTracker {
-  let confirmed = deps.initialTotal; // last total the server accepted
-  let displayed = deps.initialTotal; // running optimistic total shown to the user
-  let pending = 0;
+  let serverTotal = Math.max(0, deps.initialTotal);
+  let unsaved = 0; // optimistic sum of taps not yet confirmed
+  let inFlight = 0;
+  let failures = 0; // failures accumulated since the last drain
+  let generation = 0; // bumped by reset() to void earlier taps
   let queue: Promise<void> = Promise.resolve();
 
-  function change(next: (current: number) => number): void {
-    // Compute and show the new total synchronously, so every tap is reflected
-    // immediately regardless of how slow the previous write is.
-    const target = Math.max(0, Math.round(next(displayed)));
-    displayed = target;
-    deps.showTotal(target);
+  const display = (): number => Math.max(0, serverTotal + unsaved);
+  const render = (): void => deps.showTotal(display());
 
-    pending += 1;
+  function settle(): void {
+    inFlight -= 1;
+    if (inFlight === 0) {
+      if (failures > 0) {
+        failures = 0;
+        deps.onError?.(); // one alert for the whole batch, not one per tap
+      }
+      deps.onDrain?.();
+    }
+  }
+
+  function addWater(delta: number): void {
+    if (!Number.isFinite(delta) || delta <= 0) return;
+    const amount = Math.round(delta);
+    const myGen = generation;
+    unsaved += amount;
+    render();
+    inFlight += 1;
+    queue = queue
+      .then(async () => {
+        if (myGen !== generation) return; // a reset cancelled this tap
+        try {
+          const saved = await deps.addDelta(amount);
+          if (myGen !== generation) return;
+          serverTotal = Math.max(0, saved.amountMl);
+          unsaved -= amount;
+          render();
+        } catch {
+          if (myGen !== generation) return;
+          unsaved -= amount; // drop the failed tap: screen == server
+          failures += 1;
+          render();
+        }
+      })
+      .finally(settle);
+  }
+
+  function reset(): void {
+    generation += 1; // void every pending tap
+    unsaved = 0;
+    serverTotal = 0; // optimistic
+    render();
+    const myGen = generation;
+    inFlight += 1;
     queue = queue
       .then(async () => {
         try {
-          const saved = await deps.persist(target);
-          confirmed = saved.amountMl;
-        } catch (error) {
-          // Roll the display back to the last total the server actually accepted.
-          displayed = confirmed;
-          deps.showTotal(confirmed);
-          deps.onError?.(error);
+          const saved = await deps.resetTotal();
+          if (myGen === generation) {
+            serverTotal = Math.max(0, saved.amountMl);
+            render();
+          }
+        } catch {
+          if (myGen === generation) failures += 1;
         }
       })
-      .finally(() => {
-        pending -= 1;
-        if (pending === 0) deps.onDrain?.();
-      });
+      .finally(settle);
   }
 
   function syncFromServer(amountMl: number): void {
-    // Never clobber an in-progress optimistic sequence.
-    if (pending === 0) {
-      displayed = amountMl;
-      confirmed = amountMl;
+    if (inFlight === 0 && unsaved === 0) {
+      // Idle: safe to adopt the server's total (initial load, new day, new user).
+      serverTotal = Math.max(0, amountMl);
+      render();
+    } else {
+      // Busy: a background refetch may have overwritten the display; restore it.
+      render();
     }
   }
 
   return {
-    change,
+    addWater,
+    reset,
     syncFromServer,
-    get pending() {
-      return pending;
+    get display() {
+      return display();
     },
-    get displayed() {
-      return displayed;
+    get serverTotal() {
+      return serverTotal;
     },
-    get confirmed() {
-      return confirmed;
+    get unsaved() {
+      return unsaved;
+    },
+    get inFlight() {
+      return inFlight;
     },
   };
 }

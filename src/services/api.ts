@@ -302,11 +302,15 @@ export const api = createApi({
       query: () => '/water/today',
       providesTags: ['Water'],
     }),
-    // The optimistic display and rollback for water are owned by DiaryContext's
-    // water tracker (src/services/waterTracker.ts), which serializes rapid taps
-    // and shows each immediately. We deliberately do NOT invalidate 'Water' here:
-    // a refetch mid-sequence would clobber the optimistic running total with a
-    // stale server read. The tracker refreshes 'Analytics' once writes settle.
+    // Water writes are owned by DiaryContext's water tracker
+    // (src/services/waterTracker.ts). Each tap is an independent delta
+    // (addWaterDelta → POST /water/today/add); `setWater` (PUT, absolute) is used
+    // only for reset. Neither invalidates 'Water' — a refetch mid-sequence would
+    // clobber the optimistic running total. The tracker refreshes 'Analytics'
+    // once writes settle.
+    addWaterDelta: b.mutation<{ amountMl: number; date: string }, { amountMl: number }>({
+      query: (body) => ({ url: '/water/today/add', method: 'POST', body }),
+    }),
     setWater: b.mutation<{ amountMl: number; date: string }, { amountMl: number }>({
       query: (body) => ({ url: '/water/today', method: 'PUT', body }),
     }),
@@ -438,6 +442,7 @@ export const {
   useUpdateSettingsMutation,
   useGetWaterQuery,
   useSetWaterMutation,
+  useAddWaterDeltaMutation,
   useGetProfileQuery,
   useUpdateProfileMutation,
   useDeactivateAccountMutation,
