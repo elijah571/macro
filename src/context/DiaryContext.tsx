@@ -1,10 +1,18 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { Alert } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import { useDispatch } from 'react-redux';
 import { useAddDiaryMutation, useAddWaterDeltaMutation, useDeleteDiaryMutation, useGetDiaryDayQuery, useGetDiarySummaryQuery, useGetSettingsQuery, useGetWaterQuery, useSetWaterMutation, useUpdateDiaryMutation, useUpdateSettingsMutation, api, type DiaryEntry } from '../services/api';
 import { createWaterTracker } from '../services/waterTracker';
 import type { AppDispatch } from '../services/store';
 import type { Meal } from '../data/meals';
+
+/** The current local calendar day as YYYY-MM-DD, used to detect a new day. */
+function localDayKey(): string {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${now.getFullYear()}-${month}-${day}`;
+}
 
 interface DiaryContextType {
   todayEntries: DiaryEntry[]; totalCalories: number; dailyGoal: number;
@@ -37,9 +45,12 @@ export function DiaryProvider({children}:{children:ReactNode}) {
     showTotal: setWaterIntake,
     addDelta: (amountMl) => addWaterDelta({ amountMl }).unwrap(),
     resetTotal: () => setWater({ amountMl: 0 }).unwrap(),
+    // After a failure, read the real total straight from the server so the
+    // screen reconciles to what was actually saved.
+    fetchServerTotal: () => dispatch(api.endpoints.getWater.initiate(undefined, { forceRefetch: true })).unwrap(),
     // One alert for a whole batch of failures, not one per tap.
     onError: () => {
-      Alert.alert('Water intake not saved', 'Some taps could not be saved. The total now matches what was saved. Check your connection and try again.');
+      Alert.alert('Water intake not saved', 'Some taps could not be saved. The total now matches what the server has. Check your connection and try again.');
     },
     // Once writes settle, refresh the dashboard so its water value matches.
     onDrain: () => { dispatch(api.util.invalidateTags(['Analytics'])); },
@@ -49,6 +60,25 @@ export function DiaryProvider({children}:{children:ReactNode}) {
   useEffect(() => {
     if (water) tracker.syncFromServer(water.amountMl);
   }, [water, tracker]);
+
+  // Clear any queued/unsaved taps when the provider goes away (e.g. on logout),
+  // so a stray tap never posts against a signed-out or different session.
+  useEffect(() => () => tracker.clearPending(), [tracker]);
+
+  // When the app returns to the foreground on a different local day, refresh
+  // today's data (diary, water, dashboard) so yesterday's totals aren't shown.
+  useEffect(() => {
+    const seenDay = { current: localDayKey() };
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      const today = localDayKey();
+      if (today !== seenDay.current) {
+        seenDay.current = today;
+        dispatch(api.util.invalidateTags(['Diary', 'Water', 'Analytics']));
+      }
+    });
+    return () => sub.remove();
+  }, [dispatch]);
 
   const todayEntries=day?.entries??[];
   const totalCalories=summary?.totals.calories??0;
