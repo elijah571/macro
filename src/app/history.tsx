@@ -69,7 +69,7 @@ export default function HistoryScreen() {
         style: 'destructive',
         // Drop the deleted entry from the loaded older pages (keeping the rest)
         // and let the page-1 query refetch; de-duplication handles any overlap.
-        onPress: () => { setOlderEntries((current) => current.filter((e) => e.entryId !== entryId)); removeMeal(entryId); },
+        onPress: () => { setOlderEntries((current) => current.filter((e) => e.entryId !== entryId)); void removeMeal(entryId); },
       },
     ]);
   }
