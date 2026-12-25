@@ -4,10 +4,14 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 
 import { COLORS, RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../../constants/theme';
 import { useDiary } from '../context/DiaryContext';
+import { ErrorState, LoadingState } from '../components/ScreenStates';
 
 export default function DiaryScreen() {
-  const { todayEntries, totalCalories, removeMeal, dailyGoal } = useDiary();
+  const { todayEntries, totalCalories, removeMeal, dailyGoal, diaryLoading, diaryError, refetchDiary } = useDiary();
   const router = useRouter();
+
+  if (diaryLoading) return <LoadingState label="Loading your diary…" />;
+  if (diaryError) return <ErrorState label="Could not load your diary." onRetry={refetchDiary} />;
 
   const remainingCalories = Math.max(dailyGoal - totalCalories, 0);
 

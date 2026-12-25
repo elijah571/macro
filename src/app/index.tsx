@@ -6,11 +6,15 @@ import { useDiary } from '../context/DiaryContext';
 
 import { useGetMealsQuery } from '../services/api';
 import { COLORS } from '../../constants/theme';
+import { ErrorState, LoadingState } from '../components/ScreenStates';
 
 export default function HomeScreen() {
-  const { todayEntries, totalCalories, dailyGoal } = useDiary();
+  const { todayEntries, totalCalories, dailyGoal, diaryLoading, diaryError, refetchDiary } = useDiary();
   const router = useRouter();
   const { data: meals = [] } = useGetMealsQuery();
+
+  if (diaryLoading) return <LoadingState label="Loading your day…" />;
+  if (diaryError) return <ErrorState label="Could not load your dashboard." onRetry={refetchDiary} />;
 
   // Calculate remaining calories.
   const remainingCalories = Math.max(dailyGoal - totalCalories, 0);

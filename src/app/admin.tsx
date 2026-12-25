@@ -9,16 +9,19 @@ import {
   useAdminSuspendMutation,
   useAdminReactivateMutation,
 } from '../services/api';
+import { ErrorState, LoadingState } from '../components/ScreenStates';
 
 export default function AdminScreen() {
   const router = useRouter();
   const [search, setSearch] = useState('');
-  const { data: stats } = useAdminStatsQuery();
-  const { data: users } = useAdminUsersQuery(search ? { search } : undefined);
-  const [suspend] = useAdminSuspendMutation();
-  const [reactivate] = useAdminReactivateMutation();
+  const { data: stats, isLoading: statsLoading, isError: statsError, refetch: refetchStats } = useAdminStatsQuery();
+  const { data: users, isFetching: usersFetching } = useAdminUsersQuery(search ? { search } : undefined);
+  const [suspend, { isLoading: suspending }] = useAdminSuspendMutation();
+  const [reactivate, { isLoading: reactivating }] = useAdminReactivateMutation();
+  const busy = suspending || reactivating;
 
   async function changeStatus(id: string, action: 'suspend' | 'reactivate') {
+    if (busy) return; // ignore double taps while a status change is in flight
     try {
       if (action === 'suspend') await suspend(id).unwrap();
       else await reactivate(id).unwrap();
@@ -26,6 +29,9 @@ export default function AdminScreen() {
       Alert.alert('Could not update account', 'The user status was not changed. Please try again.');
     }
   }
+
+  if (statsLoading && !stats) return <LoadingState label="Loading admin dashboard…" />;
+  if (statsError && !stats) return <ErrorState label="Could not load the admin dashboard." onRetry={() => void refetchStats()} />;
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
@@ -53,6 +59,11 @@ export default function AdminScreen() {
         <TextInput style={styles.searchInput} value={search} onChangeText={setSearch} placeholder="Search by name or email" autoCapitalize="none" />
       </View>
 
+      {usersFetching && !users ? (
+        <Text style={styles.userEmail}>Loading users…</Text>
+      ) : users && users.items.length === 0 ? (
+        <Text style={styles.userEmail}>No users match “{search}”.</Text>
+      ) : null}
       {users?.items.map((u) => (
         <View key={u.id} style={styles.userRow}>
           <View style={{ flex: 1 }}>
@@ -61,11 +72,11 @@ export default function AdminScreen() {
             <Text style={[styles.userStatus, u.status !== 'active' && { color: COLORS.danger }]}>{u.status}</Text>
           </View>
           {u.status === 'suspended' ? (
-            <Pressable style={styles.reactivateBtn} onPress={() => void changeStatus(u.id, 'reactivate')}>
+            <Pressable style={[styles.reactivateBtn, busy && { opacity: 0.5 }]} disabled={busy} onPress={() => void changeStatus(u.id, 'reactivate')}>
               <Text style={styles.reactivateText}>Reactivate</Text>
             </Pressable>
           ) : (
-            <Pressable style={styles.suspendBtn} onPress={() => void changeStatus(u.id, 'suspend')}>
+            <Pressable style={[styles.suspendBtn, busy && { opacity: 0.5 }]} disabled={busy} onPress={() => void changeStatus(u.id, 'suspend')}>
               <Text style={styles.suspendText}>Suspend</Text>
             </Pressable>
           )}

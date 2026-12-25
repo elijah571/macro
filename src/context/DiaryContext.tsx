@@ -11,11 +11,12 @@ interface DiaryContextType {
   waterIntake: number; waterGoal: number; updateDailyGoal:(goal:number)=>void;
   addWater:(amount:number)=>void;resetWater:()=>void;addMeal:(meal:Meal)=>void;
   updateMeal:(entryId:string,updatedMeal:Meal)=>void;removeMeal:(entryId:string)=>void;
+  diaryLoading: boolean; diaryError: boolean; refetchDiary: () => void;
 }
 const DiaryContext=createContext<DiaryContextType|undefined>(undefined);
 export function DiaryProvider({children}:{children:ReactNode}) {
-  const {data: day}=useGetDiaryDayQuery();
-  const {data: summary}=useGetDiarySummaryQuery();
+  const {data: day, isLoading: dayLoading, isError: dayError, refetch: refetchDay}=useGetDiaryDayQuery();
+  const {data: summary, isLoading: summaryLoading}=useGetDiarySummaryQuery();
   const {data:settings}=useGetSettingsQuery();
   const {data:water}=useGetWaterQuery();
   const dispatch=useDispatch<AppDispatch>();
@@ -55,7 +56,8 @@ export function DiaryProvider({children}:{children:ReactNode}) {
   const updateMeal=(entryId:string,meal:Meal)=>{void updateEntry({id:entryId,mealId:meal.id});};
   const removeMeal=(entryId:string)=>{void removeEntry(entryId);};
   const addWater=(amount:number)=>{tracker.addWater(amount);};
-  return <DiaryContext.Provider value={{todayEntries,totalCalories,dailyGoal:summary?.goal??settings?.dailyCalorieGoal??2000,waterIntake,waterGoal:settings?.waterGoalMl??2000,updateDailyGoal:(goal)=>{void updateSettings({dailyCalorieGoal:goal});},addWater,resetWater:()=>tracker.reset(),addMeal,updateMeal,removeMeal}}>{children}</DiaryContext.Provider>;
+  const diaryLoading=(dayLoading||summaryLoading)&&!day;
+  return <DiaryContext.Provider value={{todayEntries,totalCalories,dailyGoal:summary?.goal??settings?.dailyCalorieGoal??2000,waterIntake,waterGoal:settings?.waterGoalMl??2000,updateDailyGoal:(goal)=>{void updateSettings({dailyCalorieGoal:goal});},addWater,resetWater:()=>tracker.reset(),addMeal,updateMeal,removeMeal,diaryLoading,diaryError:dayError,refetchDiary:()=>{void refetchDay();}}}>{children}</DiaryContext.Provider>;
 }
 export function useDiary(){const context=useContext(DiaryContext);if(!context)throw new Error('useDiary must be used inside DiaryProvider');return context;}
 export type { DiaryEntry };
