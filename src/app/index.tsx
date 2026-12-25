@@ -4,14 +4,22 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import MealCard from '../components/MealCard';
 import { useDiary } from '../context/DiaryContext';
 
-import { useGetMealsQuery } from '../services/api';
+import { useGetMealsQuery, useMeQuery } from '../services/api';
 import { COLORS } from '../../constants/theme';
 import { ErrorState, LoadingState } from '../components/ScreenStates';
+
+function greetingForNow(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good morning,';
+  if (hour < 18) return 'Good afternoon,';
+  return 'Good evening,';
+}
 
 export default function HomeScreen() {
   const { todayEntries, totalCalories, dailyGoal, diaryLoading, diaryError, refetchDiary } = useDiary();
   const router = useRouter();
   const { data: meals = [] } = useGetMealsQuery();
+  const { data: account } = useMeQuery();
 
   if (diaryLoading) return <LoadingState label="Loading your day…" />;
   if (diaryError) return <ErrorState label="Could not load your dashboard." onRetry={refetchDiary} />;
@@ -22,21 +30,21 @@ export default function HomeScreen() {
   // Calculate daily calorie progress.
   const progress = dailyGoal > 0 ? Math.min((totalCalories / dailyGoal) * 100, 100) : 0;
 
-  // Calculate nutrition totals from diary entries.
-  const totalProtein = todayEntries.reduce((total, entry) => total + entry.meal.protein, 0);
+  // Calculate nutrition totals from diary entries (rounded for display).
+  const totalProtein = Math.round(todayEntries.reduce((total, entry) => total + entry.meal.protein, 0));
 
-  const totalCarbs = todayEntries.reduce((total, entry) => total + entry.meal.carbs, 0);
+  const totalCarbs = Math.round(todayEntries.reduce((total, entry) => total + entry.meal.carbs, 0));
 
-  const totalFat = todayEntries.reduce((total, entry) => total + entry.meal.fat, 0);
+  const totalFat = Math.round(todayEntries.reduce((total, entry) => total + entry.meal.fat, 0));
 
   return (
     <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
       {/* HEADER */}
       <View style={styles.header}>
         <View>
-          <Text style={styles.greeting}>Good morning,</Text>
+          <Text style={styles.greeting}>{greetingForNow()}</Text>
 
-          <Text style={styles.username}>Welcome back 👋</Text>
+          <Text style={styles.username}>{account?.user.name ? `${account.user.name} 👋` : 'Welcome back 👋'}</Text>
         </View>
 
         <Pressable style={styles.profile} onPress={() => router.push('/profile')}>
