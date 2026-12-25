@@ -1,4 +1,5 @@
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useRef } from 'react';
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
@@ -13,15 +14,29 @@ export default function MealDetailsScreen() {
   const router = useRouter();
 
   // Find the selected meal using its ID
-  const {data: meal}=useGetMealQuery(id ?? '',{skip:!id});
+  const {data: meal, isLoading, isError, refetch}=useGetMealQuery(id ?? '',{skip:!id});
   const { addMeal } = useDiary();
+  // Guard against a double tap adding the same meal to the diary twice.
+  const addedRef = useRef(false);
 
-  // Handle invalid meal IDs
+  // Show a spinner while loading — never flash "not found" before data arrives.
+  if (isLoading || (!meal && !isError)) {
+    return (
+      <View style={styles.notFound}>
+        <ActivityIndicator color={COLORS.primary} />
+        <Text style={[styles.backText, { marginTop: 12 }]}>Loading meal…</Text>
+      </View>
+    );
+  }
+
+  // Handle invalid meal IDs / load failures.
   if (!meal) {
     return (
       <View style={styles.notFound}>
-        <Text style={styles.notFoundText}>Meal not found.</Text>
-
+        <Text style={styles.notFoundText}>Could not load this meal.</Text>
+        <Pressable onPress={() => void refetch()}>
+          <Text style={styles.backText}>Try again</Text>
+        </Pressable>
         <Pressable onPress={() => router.back()}>
           <Text style={styles.backText}>Go back</Text>
         </Pressable>
@@ -45,10 +60,11 @@ export default function MealDetailsScreen() {
           <Pressable
             style={styles.addButton}
             onPress={() => {
-              if (meal) {
-                addMeal(meal);
-                router.push('/diary');
-              }
+              // Ignore a rapid second tap so the meal is logged only once.
+              if (addedRef.current) return;
+              addedRef.current = true;
+              addMeal(meal);
+              router.push('/diary');
             }}
           >
             <Ionicons name="add-circle-outline" size={22} color={COLORS.onPrimary} />

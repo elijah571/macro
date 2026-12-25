@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Ionicons } from '@expo/vector-icons';
 
@@ -18,20 +18,11 @@ export default function ExploreScreen() {
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<CategoryFilter>('All');
   const router=useRouter();
-  const { data: meals = [] } = useGetMealsQuery({search, category:selectedCategory==='All'?undefined:selectedCategory});
-
-  // Filter meals by category and search input.
-  const filteredMeals = meals.filter((meal) => {
-    const searchText = search.toLowerCase().trim();
-
-    const matchesSearch =
-      meal.name.toLowerCase().includes(searchText) ||
-      meal.description.toLowerCase().includes(searchText);
-
-    const matchesCategory = selectedCategory === 'All' || meal.category === selectedCategory;
-
-    return matchesSearch && matchesCategory;
-  });
+  // The server already filters by search + category (FTS); trust its results
+  // rather than re-filtering on the client (which hid valid FTS matches).
+  const { data: filteredMeals = [], isLoading, isError, isFetching, refetch } =
+    useGetMealsQuery({ search, category: selectedCategory === 'All' ? undefined : selectedCategory });
+  const loadingResults = isLoading || isFetching;
 
   return (
     <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
@@ -86,10 +77,23 @@ export default function ExploreScreen() {
       </ScrollView>
 
       {/* RESULT COUNT */}
-      <Text style={styles.resultCount}>{filteredMeals.length} meal(s) found</Text>
+      <Text style={styles.resultCount}>{loadingResults ? 'Searching…' : `${filteredMeals.length} meal(s) found`}</Text>
 
       {/* MEAL RESULTS */}
-      {filteredMeals.length > 0 ? (
+      {loadingResults ? (
+        <View style={styles.emptyContainer}>
+          <ActivityIndicator color={COLORS.primary} />
+          <Text style={styles.emptyText}>Loading meals…</Text>
+        </View>
+      ) : isError ? (
+        <View style={styles.emptyContainer}>
+          <Ionicons name="cloud-offline-outline" size={50} color={COLORS.iconMuted} />
+          <Text style={styles.emptyTitle}>Couldn’t load meals</Text>
+          <Pressable style={styles.resetButton} onPress={() => void refetch()}>
+            <Text style={styles.resetButtonText}>Try again</Text>
+          </Pressable>
+        </View>
+      ) : filteredMeals.length > 0 ? (
         filteredMeals.map((meal) => <MealCard key={meal.id} meal={meal} />)
       ) : (
         <View style={styles.emptyContainer}>

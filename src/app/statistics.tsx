@@ -4,14 +4,18 @@ import { useRouter } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { COLORS } from '../../constants/theme';
 import { useGetDashboardQuery, useGetWeeklyQuery, useGetMonthlyQuery } from '../services/api';
+import { ErrorState, LoadingState } from '../components/ScreenStates';
 
 export default function StatisticsScreen() {
   const router = useRouter();
   const [range, setRange] = useState<'weekly' | 'monthly'>('weekly');
-  const { data: dash } = useGetDashboardQuery();
+  const { data: dash, isLoading, isError, refetch } = useGetDashboardQuery();
   const { data: weekly } = useGetWeeklyQuery();
   const { data: monthly } = useGetMonthlyQuery();
   const stats = range === 'weekly' ? weekly : monthly;
+
+  if (isLoading && !dash) return <LoadingState label="Loading your statistics…" />;
+  if (isError && !dash) return <ErrorState label="Could not load your statistics." onRetry={() => void refetch()} />;
 
   const maxCal = Math.max(1, ...(stats?.perDay.map((d) => d.calories) ?? [1]));
 

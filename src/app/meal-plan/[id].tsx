@@ -139,7 +139,7 @@ export default function MealPlanDetailScreen() {
       ))}
 
       <Text style={styles.sectionTitle}>Shopping list</Text>
-      {shoppingLoading ? <Text style={styles.muted}>Loading shopping list…</Text> : shoppingError ? <Text style={styles.muted}>Could not load the shopping list. Try again.</Text> : shopping.length === 0 ? <Text style={styles.muted}>Add a recipe to build a shopping list.</Text> : (
+      {shoppingLoading ? <Text style={styles.muted}>Loading shopping list…</Text> : shoppingError ? <Text style={styles.muted}>Could not load the shopping list. Try again.</Text> : shopping.length === 0 ? <Text style={styles.muted}>Add a meal or recipe to build a shopping list.</Text> : (
         <>
           {shopping.map((item) => (
             <View key={item.name} style={styles.shopRow}>

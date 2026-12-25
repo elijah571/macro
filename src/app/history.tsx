@@ -18,7 +18,19 @@ export default function HistoryScreen() {
   const [loadHistory, { isFetching }] = useLazyGetDiaryHistoryQuery();
   const [olderEntries, setOlderEntries] = useState<DiaryEntry[]>([]);
   const [nextPage, setNextPage] = useState(2);
-  const entries = useMemo(() => [...(data?.items ?? []), ...olderEntries], [data?.items, olderEntries]);
+  // Page 1 comes from the live query (and refetches after add/delete); older
+  // pages are accumulated. De-duplicate by entryId so an entry that shifts
+  // between pages after a mutation is never shown twice.
+  const entries = useMemo(() => {
+    const seen = new Set<string>();
+    const merged: DiaryEntry[] = [];
+    for (const entry of [...(data?.items ?? []), ...olderEntries]) {
+      if (seen.has(entry.entryId)) continue;
+      seen.add(entry.entryId);
+      merged.push(entry);
+    }
+    return merged;
+  }, [data?.items, olderEntries]);
 
   const groupedEntries = useMemo(() => {
     return entries.reduce<Record<string, typeof entries>>((groups, entry) => {
@@ -55,7 +67,9 @@ export default function HistoryScreen() {
       {
         text: 'Delete',
         style: 'destructive',
-        onPress: () => { setOlderEntries([]); setNextPage(2); removeMeal(entryId); },
+        // Drop the deleted entry from the loaded older pages (keeping the rest)
+        // and let the page-1 query refetch; de-duplication handles any overlap.
+        onPress: () => { setOlderEntries((current) => current.filter((e) => e.entryId !== entryId)); removeMeal(entryId); },
       },
     ]);
   }

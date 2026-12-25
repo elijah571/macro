@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getAccessToken, getRefreshToken, setTokens, clearTokens } from './authTokens';
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
 import type { Meal } from '../data/meals';
 import { API_URL } from './config';
@@ -100,7 +100,7 @@ export interface AdminStats {
 const rawBase = fetchBaseQuery({
   baseUrl: API_URL,
   prepareHeaders: async (headers) => {
-    const token = await AsyncStorage.getItem('@macromate/access-token');
+    const token = await getAccessToken();
     if (token) headers.set('authorization', `Bearer ${token}`);
     headers.set('content-type', 'application/json');
     return headers;
@@ -131,11 +131,11 @@ function queueAuthStorageWrite(write: () => Promise<void>): Promise<void> {
 }
 
 const baseWithRefresh: typeof base = async (args, api, extra) => {
-  const accessTokenAtStart = await AsyncStorage.getItem('@macromate/access-token');
+  const accessTokenAtStart = await getAccessToken();
   let result = await base(args, api, extra);
   const requestUrl = typeof args === 'string' ? args : args.url;
   if (result.error?.status === 401 && !requestUrl.startsWith('/auth/')) {
-    const currentAccessToken = await AsyncStorage.getItem('@macromate/access-token');
+    const currentAccessToken = await getAccessToken();
     // A different request already rotated the token after this request started.
     if (currentAccessToken && currentAccessToken !== accessTokenAtStart) {
       return base(args, api, extra);
@@ -143,7 +143,7 @@ const baseWithRefresh: typeof base = async (args, api, extra) => {
 
     const refreshed = await refreshCoordinator.run(async () => {
         const generationAtStart = authGeneration;
-        const refreshToken = await AsyncStorage.getItem('@macromate/refresh-token');
+        const refreshToken = await getRefreshToken();
         if (!refreshToken) {
           if (generationAtStart !== authGeneration) {
             await authStorageQueue;
@@ -153,7 +153,7 @@ const baseWithRefresh: typeof base = async (args, api, extra) => {
             authGeneration += 1;
             const generationToClear = authGeneration;
             await queueAuthStorageWrite(async () => {
-              if (generationToClear === authGeneration) await AsyncStorage.multiRemove(['@macromate/access-token', '@macromate/refresh-token']);
+              if (generationToClear === authGeneration) await clearTokens();
             });
           }
           return false;
@@ -171,7 +171,7 @@ const baseWithRefresh: typeof base = async (args, api, extra) => {
           authGeneration += 1;
           const generationToClear = authGeneration;
           await queueAuthStorageWrite(async () => {
-            if (generationToClear === authGeneration) await AsyncStorage.multiRemove(['@macromate/access-token', '@macromate/refresh-token']);
+            if (generationToClear === authGeneration) await clearTokens();
           });
           return false;
         }
@@ -184,10 +184,7 @@ const baseWithRefresh: typeof base = async (args, api, extra) => {
         const generationToSave = authGeneration;
         await queueAuthStorageWrite(async () => {
           if (generationToSave === authGeneration) {
-            await AsyncStorage.multiSet([
-              ['@macromate/access-token', session.accessToken],
-              ['@macromate/refresh-token', session.refreshToken],
-            ]);
+            await setTokens(session.accessToken, session.refreshToken);
           }
         });
         return true;
@@ -227,10 +224,7 @@ export const api = createApi({
           const generationToSave = authGeneration;
           await queueAuthStorageWrite(async () => {
             if (generationToSave === authGeneration) {
-              await AsyncStorage.multiSet([
-                ['@macromate/access-token', data.accessToken],
-                ['@macromate/refresh-token', data.refreshToken],
-              ]);
+              await setTokens(data.accessToken, data.refreshToken);
             }
           });
         } catch {}
@@ -246,7 +240,7 @@ export const api = createApi({
           authGeneration += 1;
           const generationToClear = authGeneration;
           await queueAuthStorageWrite(async () => {
-            if (generationToClear === authGeneration) await AsyncStorage.multiRemove(['@macromate/access-token', '@macromate/refresh-token']);
+            if (generationToClear === authGeneration) await clearTokens();
           });
         }
       },
@@ -308,16 +302,24 @@ export const api = createApi({
       query: () => '/water/today',
       providesTags: ['Water'],
     }),
+    // Water writes are owned by DiaryContext's water tracker
+    // (src/services/waterTracker.ts). Each tap is an independent delta
+    // (addWaterDelta → POST /water/today/add); `setWater` (PUT, absolute) is used
+    // only for reset. Neither invalidates 'Water' — a refetch mid-sequence would
+    // clobber the optimistic running total. The tracker refreshes 'Analytics'
+    // once writes settle.
+    addWaterDelta: b.mutation<{ amountMl: number; date: string }, { amountMl: number }>({
+      query: (body) => ({ url: '/water/today/add', method: 'POST', body }),
+    }),
     setWater: b.mutation<{ amountMl: number; date: string }, { amountMl: number }>({
       query: (body) => ({ url: '/water/today', method: 'PUT', body }),
-      invalidatesTags: ['Water'],
     }),
 
     // --- Profile (rich) ---
     getProfile: b.query<{ profile: ProfileView }, void>({ query: () => '/users/me', providesTags: ['Profile'] }),
     updateProfile: b.mutation<{ profile: ProfileView }, ProfileUpdate>({
       query: (body) => ({ url: '/users/me', method: 'PATCH', body }),
-      invalidatesTags: ['Profile', 'User', 'Settings', 'Nutrition', 'Diary', 'Water', 'Analytics', 'Notification'],
+      invalidatesTags: ['Profile', 'User', 'Settings', 'Nutrition', 'Diary', 'Water', 'Analytics', 'Notification', 'NotificationPreferences'],
     }),
     deactivateAccount: b.mutation<null, { password: string }>({
       query: (body) => ({ url: '/users/me/deactivate', method: 'POST', body }),
@@ -440,6 +442,7 @@ export const {
   useUpdateSettingsMutation,
   useGetWaterQuery,
   useSetWaterMutation,
+  useAddWaterDeltaMutation,
   useGetProfileQuery,
   useUpdateProfileMutation,
   useDeactivateAccountMutation,

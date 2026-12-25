@@ -9,14 +9,18 @@ import {
   useAddWeightMutation,
   useDeleteWeightMutation,
 } from '../services/api';
+import { ErrorState, LoadingState } from '../components/ScreenStates';
 
 export default function WeightLogScreen() {
   const router = useRouter();
-  const { data: weights } = useGetWeightsQuery();
+  const { data: weights, isLoading: weightsLoading, isError: weightsError, refetch: refetchWeights } = useGetWeightsQuery();
   const { data: stats } = useGetWeightStatsQuery();
   const [addWeight, { isLoading }] = useAddWeightMutation();
   const [deleteWeight] = useDeleteWeightMutation();
   const [value, setValue] = useState('');
+
+  if (weightsLoading && !weights) return <LoadingState label="Loading your weight log…" />;
+  if (weightsError && !weights) return <ErrorState label="Could not load your weight log." onRetry={() => void refetchWeights()} />;
 
   async function onAdd() {
     const kg = Number(value);

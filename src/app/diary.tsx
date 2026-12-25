@@ -4,10 +4,14 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 
 import { COLORS, RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../../constants/theme';
 import { useDiary } from '../context/DiaryContext';
+import { ErrorState, LoadingState } from '../components/ScreenStates';
 
 export default function DiaryScreen() {
-  const { todayEntries, totalCalories, removeMeal, dailyGoal } = useDiary();
+  const { todayEntries, totalCalories, removeMeal, dailyGoal, diaryLoading, diaryError, refetchDiary } = useDiary();
   const router = useRouter();
+
+  if (diaryLoading) return <LoadingState label="Loading your diary…" />;
+  if (diaryError) return <ErrorState label="Could not load your diary." onRetry={refetchDiary} />;
 
   const remainingCalories = Math.max(dailyGoal - totalCalories, 0);
 
@@ -83,17 +87,17 @@ export default function DiaryScreen() {
 
             <View style={styles.macrosContainer}>
               <View style={styles.macroItem}>
-                <Text style={styles.macroValue}>{entry.meal.protein}g</Text>
+                <Text style={styles.macroValue}>{Math.round(entry.meal.protein)}g</Text>
                 <Text style={styles.macroLabel}>Protein</Text>
               </View>
 
               <View style={styles.macroItem}>
-                <Text style={styles.macroValue}>{entry.meal.carbs}g</Text>
+                <Text style={styles.macroValue}>{Math.round(entry.meal.carbs)}g</Text>
                 <Text style={styles.macroLabel}>Carbs</Text>
               </View>
 
               <View style={styles.macroItem}>
-                <Text style={styles.macroValue}>{entry.meal.fat}g</Text>
+                <Text style={styles.macroValue}>{Math.round(entry.meal.fat)}g</Text>
                 <Text style={styles.macroLabel}>Fat</Text>
               </View>
             </View>

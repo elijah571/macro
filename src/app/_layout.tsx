@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getAccessToken } from '../services/authTokens';
 import { Redirect, router, Tabs, useSegments } from 'expo-router';
 import { useEffect, useState } from 'react';
 import * as Notifications from 'expo-notifications';
@@ -31,7 +31,7 @@ export default function RootLayout() {
 function AuthGate() {
   const segments = useSegments();
   const currentRoute = segments.at(-1) ?? '';
-  const { data: account, isError: isAccountError, isLoading: isAccountLoading } = useMeQuery();
+  const { data: account, isError: isAccountError, error: accountError, isLoading: isAccountLoading, refetch: refetchAccount } = useMeQuery();
   const [tokenStatus, setTokenStatus] = useState<'checking' | 'present' | 'missing' | 'error'>('checking');
   const [retry, setRetry] = useState(0);
 
@@ -50,7 +50,7 @@ function AuthGate() {
 
   useEffect(() => {
     let active = true;
-    void AsyncStorage.getItem('@macromate/access-token')
+    void getAccessToken()
       .then((token) => {
         if (active) setTokenStatus(token ? 'present' : 'missing');
       })
@@ -94,6 +94,26 @@ function AuthGate() {
         <PushRegistration />
         <AppTabs />
       </DiaryProvider>
+    );
+  }
+
+  // We have a token but /me failed. Only a genuine auth failure (401/403, after
+  // the baseQuery's refresh attempt) means the session is invalid; a network or
+  // server error is transient — keep the user signed in and let them retry
+  // rather than kicking them out to the welcome screen.
+  const meStatus = (accountError as { status?: number | string } | undefined)?.status;
+  const sessionInvalid = meStatus === 401 || meStatus === 403;
+  if (tokenStatus === 'present' && isAccountError && !sessionInvalid) {
+    return (
+      <View style={styles.loading}>
+        <Text style={styles.loadingText}>We couldn&apos;t reach Macro. You&apos;re still signed in.</Text>
+        <Text
+          onPress={() => { setRetry((value) => value + 1); void refetchAccount(); }}
+          style={styles.retry}
+        >
+          Try again
+        </Text>
+      </View>
     );
   }
 

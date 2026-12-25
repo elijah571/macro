@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { COLORS } from '../../constants/theme';
 import {
@@ -175,10 +175,29 @@ export default function RemindersScreen() {
 }
 
 function TimeRow({ label, value, onChange, last }: { label: string; value: string; onChange: (v: string) => void; last?: boolean }) {
+  // Controlled input seeded from the saved value. A ref tracks the last value we
+  // received from the server so that when preferences finish loading (or change
+  // elsewhere) the field updates, instead of being stuck on the initial default.
+  const [text, setText] = useState(value);
+  const lastServerValue = useRef(value);
+  useEffect(() => {
+    if (value !== lastServerValue.current) {
+      lastServerValue.current = value;
+      setText(value);
+    }
+  }, [value]);
   return (
     <View style={[styles.timeRow, last && { borderBottomWidth: 0 }]}>
       <Text style={styles.toggleLabel}>{label}</Text>
-      <TextInput style={styles.timeInput} defaultValue={value} onEndEditing={(e) => onChange(e.nativeEvent.text)} placeholder="HH:MM" keyboardType="numbers-and-punctuation" maxLength={5} />
+      <TextInput
+        style={styles.timeInput}
+        value={text}
+        onChangeText={setText}
+        onEndEditing={(e) => onChange(e.nativeEvent.text)}
+        placeholder="HH:MM"
+        keyboardType="numbers-and-punctuation"
+        maxLength={5}
+      />
     </View>
   );
 }

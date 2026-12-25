@@ -1,5 +1,5 @@
 import * as ImagePicker from 'expo-image-picker';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getAccessToken, getRefreshToken, setTokens } from './authTokens';
 import { API_URL } from './config';
 
 type Resource = 'meal' | 'recipe';
@@ -9,6 +9,36 @@ interface Signature {
   timestamp: string;
   folder: string;
   signature: string;
+}
+
+function requestSignature(resource: Resource, token: string): Promise<Response> {
+  return fetch(`${API_URL}/uploads/cloudinary/signature`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ resource }),
+  });
+}
+
+/**
+ * Rotates the access token using the stored refresh token. This endpoint isn't
+ * routed through the RTK Query baseQuery (which has its own refresh), so an
+ * expired access token here would otherwise just fail the upload. Returns the
+ * new access token, or null if the session can't be refreshed.
+ */
+async function refreshAccessToken(): Promise<string | null> {
+  const refreshToken = await getRefreshToken();
+  if (!refreshToken) return null;
+  const res = await fetch(`${API_URL}/auth/refresh`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refreshToken }),
+  });
+  if (!res.ok) return null;
+  const payload = await res.json() as { data?: { accessToken?: string; refreshToken?: string } };
+  const session = payload.data;
+  if (!session?.accessToken || !session.refreshToken) return null;
+  await setTokens(session.accessToken, session.refreshToken);
+  return session.accessToken;
 }
 
 export async function chooseAndUploadImage(resource: Resource): Promise<string | null> {
@@ -22,14 +52,17 @@ export async function chooseAndUploadImage(resource: Resource): Promise<string |
   });
   if (result.canceled || !result.assets[0]) return null;
   const asset = result.assets[0];
-  const token = await AsyncStorage.getItem('@macromate/access-token');
+  let token = await getAccessToken();
   if (!token) throw new Error('Sign in before uploading an image.');
 
-  const signedResponse = await fetch(`${API_URL}/uploads/cloudinary/signature`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ resource }),
-  });
+  let signedResponse = await requestSignature(resource, token);
+  // The access token may have expired; refresh once and retry before giving up.
+  if (signedResponse.status === 401) {
+    const refreshedToken = await refreshAccessToken();
+    if (!refreshedToken) throw new Error('Your session expired. Sign in again to upload an image.');
+    token = refreshedToken;
+    signedResponse = await requestSignature(resource, token);
+  }
   const signedPayload = await signedResponse.json() as { data?: Signature; message?: string };
   if (!signedResponse.ok || !signedPayload.data) throw new Error(signedPayload.message ?? 'Could not prepare image upload.');
   const signed = signedPayload.data;
