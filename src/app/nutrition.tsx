@@ -5,13 +5,19 @@ import NutritionCard from '../components/NutritionCard';
 import { useDiary } from '../context/DiaryContext';
 import { COLORS } from '../../constants/theme';
 import { useGetTargetsQuery, useRecalcTargetsMutation, useGetBmiQuery } from '../services/api';
+import { LoadingState } from '../components/ScreenStates';
 
 export default function NutritionScreen() {
   const router = useRouter();
-  const { todayEntries, totalCalories, dailyGoal } = useDiary();
-  const { data: targetData, error: targetError } = useGetTargetsQuery();
+  const { todayEntries, totalCalories, dailyGoal, diaryLoading } = useDiary();
+  const { data: targetData, error: targetError, isLoading: targetsLoading } = useGetTargetsQuery();
   const { data: bmiData } = useGetBmiQuery();
   const [recalc, { isLoading: recalculating }] = useRecalcTargetsMutation();
+
+  // On first load, wait for the diary + targets rather than showing placeholders.
+  if (diaryLoading || (targetsLoading && !targetData && !targetError)) {
+    return <LoadingState label="Loading your nutrition…" />;
+  }
 
   const nutrition = todayEntries.reduce(
     (total, entry) => ({

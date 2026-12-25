@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -5,6 +6,7 @@ import { ScrollView, StyleSheet, Text, View, Pressable } from 'react-native';
 import { COLORS } from '../../constants/theme';
 import { useMeQuery, useLogoutMutation, useUnregisterNotificationDeviceMutation } from '../services/api';
 import { getRefreshToken, clearTokens } from '../services/authTokens';
+import { LoadingState } from '../components/ScreenStates';
 
 type MenuItem = { label: string; icon: keyof typeof Ionicons.glyphMap; route: string; hint: string };
 
@@ -21,12 +23,18 @@ const MENU: MenuItem[] = [
 ];
 
 export default function ProfileScreen() {
-  const { data: account } = useMeQuery();
+  const { data: account, isLoading } = useMeQuery();
   const [logout] = useLogoutMutation();
+  const [loggingOut, setLoggingOut] = useState(false);
   const [unregisterDevice] = useUnregisterNotificationDeviceMutation();
   const router = useRouter();
 
+  // Never flash the signed-out header while the account is still loading.
+  if (isLoading && !account) return <LoadingState label="Loading your profile…" />;
+
   async function handleLogout() {
+    if (loggingOut) return; // ignore a double tap
+    setLoggingOut(true);
     const refreshToken = await getRefreshToken();
     const deviceId = await AsyncStorage.getItem('@macromate/push-device-id');
     try {
@@ -38,6 +46,7 @@ export default function ProfileScreen() {
       await clearTokens();
     } finally {
       await AsyncStorage.removeItem('@macromate/push-device-id');
+      setLoggingOut(false);
     }
   }
 
@@ -83,9 +92,9 @@ export default function ProfileScreen() {
       )}
 
       {account && (
-        <Pressable style={styles.logout} onPress={() => void handleLogout()}>
+        <Pressable style={[styles.logout, loggingOut && { opacity: 0.6 }]} disabled={loggingOut} onPress={() => void handleLogout()}>
           <Ionicons name="log-out-outline" size={20} color={COLORS.danger} />
-          <Text style={styles.logoutText}>Log out</Text>
+          <Text style={styles.logoutText}>{loggingOut ? 'Logging out…' : 'Log out'}</Text>
         </Pressable>
       )}
 

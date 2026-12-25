@@ -12,15 +12,19 @@ import {
 } from '../services/api';
 import type { AppDispatch } from '../services/store';
 import { clearTokens } from '../services/authTokens';
+import { ErrorState, LoadingState } from '../components/ScreenStates';
 
 export default function AccountScreen() {
   const router = useRouter();
   const dispatch = useDispatch<AppDispatch>();
-  const { data } = useGetProfileQuery();
+  const { data, isLoading, isError, refetch } = useGetProfileQuery();
   const [deactivate] = useDeactivateAccountMutation();
   const [deleteAccount] = useDeleteAccountMutation();
   const [password, setPassword] = useState('');
   const profile = data?.profile;
+
+  if (isLoading && !profile) return <LoadingState label="Loading your account…" />;
+  if (isError && !profile) return <ErrorState label="Could not load your account." onRetry={() => void refetch()} />;
 
   async function clearAndExit() {
     await clearTokens();

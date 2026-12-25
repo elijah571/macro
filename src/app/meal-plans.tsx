@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { COLORS } from '../../constants/theme';
 import { useGetMealPlansQuery, useCreateMealPlanMutation, useDeleteMealPlanMutation } from '../services/api';
+import { ErrorState, LoadingState } from '../components/ScreenStates';
 
 function todayISO(): string {
   const now = new Date();
@@ -22,12 +23,15 @@ function isValidDate(value: string): boolean {
 
 export default function MealPlansScreen() {
   const router = useRouter();
-  const { data: plans = [] } = useGetMealPlansQuery();
+  const { data: plans = [], isLoading: plansLoading, isError: plansError, refetch: refetchPlans } = useGetMealPlansQuery();
   const [createPlan, { isLoading }] = useCreateMealPlanMutation();
   const [deletePlan] = useDeleteMealPlanMutation();
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [startDate, setStartDate] = useState(todayISO());
+
+  if (plansLoading && plans.length === 0) return <LoadingState label="Loading your meal plans…" />;
+  if (plansError && plans.length === 0) return <ErrorState label="Could not load your meal plans." onRetry={() => void refetchPlans()} />;
 
   async function onCreate() {
     if (!name.trim()) {
