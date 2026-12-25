@@ -8,12 +8,17 @@
  *   last server total + sum of not-yet-saved taps.
  * A full reset uses PUT /water/today with 0 (the only absolute write).
  *
+ * After any failed add or reset the tracker fetches the real total from the
+ * server (fetchServerTotal) and adopts it, so the screen always reconciles to
+ * what the server actually holds — even if a tap failed before the first load.
+ *
  * Verified in scripts/waterTracker.check.ts:
  *  - several fast taps each show immediately;
- *  - the first / a middle / the last / all taps failing each leave the screen
- *    equal to the server and the next tap correct;
- *  - taps before the first load still work and reconcile;
- *  - a new day / a different user is adopted when idle;
+ *  - the first / a middle / the last / all taps failing each reconcile to the
+ *    server and the next tap is correct;
+ *  - a failed reset reconciles to the real total;
+ *  - a failed tap while a 1500 total is still loading ends up showing 1500;
+ *  - clearing pending taps (logout) voids queued work;
  *  - many failures raise a single error, not one per tap.
  */
 export interface WaterTrackerDeps {
@@ -25,6 +30,8 @@ export interface WaterTrackerDeps {
   addDelta: (amountMl: number) => Promise<{ amountMl: number }>;
   /** PUT /water/today with 0; resolves with the new absolute total (0). */
   resetTotal: () => Promise<{ amountMl: number }>;
+  /** GET today's real total from the server, used to reconcile after a failure. */
+  fetchServerTotal: () => Promise<{ amountMl: number }>;
   /** Called once per drain when one or more writes failed (single alert). */
   onError?: () => void;
   /** Called whenever the queue drains (e.g. to refresh the dashboard). */
@@ -38,6 +45,8 @@ export interface WaterTracker {
   reset: () => void;
   /** Adopt the server's total when idle (initial load, new day, user change). */
   syncFromServer: (amountMl: number) => void;
+  /** Void queued/unsaved taps without touching the server (e.g. on logout). */
+  clearPending: () => void;
   /** What the user currently sees: max(0, serverTotal + unsaved). */
   readonly display: number;
   /** The last total the server confirmed. */
@@ -53,18 +62,34 @@ export function createWaterTracker(deps: WaterTrackerDeps): WaterTracker {
   let unsaved = 0; // optimistic sum of taps not yet confirmed
   let inFlight = 0;
   let failures = 0; // failures accumulated since the last drain
-  let generation = 0; // bumped by reset() to void earlier taps
+  let generation = 0; // bumped by reset()/clearPending() to void earlier taps
   let queue: Promise<void> = Promise.resolve();
 
   const display = (): number => Math.max(0, serverTotal + unsaved);
   const render = (): void => deps.showTotal(display());
+
+  // After a batch with failures drains, fetch the real total and adopt it (if we
+  // are still idle and nothing has superseded this), then raise a single alert.
+  async function reconcileAndAlert(): Promise<void> {
+    const myGen = generation;
+    try {
+      const { amountMl } = await deps.fetchServerTotal();
+      if (myGen === generation && inFlight === 0 && unsaved === 0) {
+        serverTotal = Math.max(0, amountMl);
+        render();
+      }
+    } catch {
+      /* keep the current view if we cannot reach the server */
+    }
+    deps.onError?.();
+  }
 
   function settle(): void {
     inFlight -= 1;
     if (inFlight === 0) {
       if (failures > 0) {
         failures = 0;
-        deps.onError?.(); // one alert for the whole batch, not one per tap
+        void reconcileAndAlert();
       }
       deps.onDrain?.();
     }
@@ -79,7 +104,7 @@ export function createWaterTracker(deps: WaterTrackerDeps): WaterTracker {
     inFlight += 1;
     queue = queue
       .then(async () => {
-        if (myGen !== generation) return; // a reset cancelled this tap
+        if (myGen !== generation) return; // a reset/clear cancelled this tap
         try {
           const saved = await deps.addDelta(amount);
           if (myGen !== generation) return;
@@ -88,7 +113,7 @@ export function createWaterTracker(deps: WaterTrackerDeps): WaterTracker {
           render();
         } catch {
           if (myGen !== generation) return;
-          unsaved -= amount; // drop the failed tap: screen == server
+          unsaved -= amount; // drop the failed tap; reconcile at drain
           failures += 1;
           render();
         }
@@ -112,7 +137,7 @@ export function createWaterTracker(deps: WaterTrackerDeps): WaterTracker {
             render();
           }
         } catch {
-          if (myGen === generation) failures += 1;
+          if (myGen === generation) failures += 1; // reconcile at drain
         }
       })
       .finally(settle);
@@ -129,10 +154,19 @@ export function createWaterTracker(deps: WaterTrackerDeps): WaterTracker {
     }
   }
 
+  function clearPending(): void {
+    // Void any queued/unsaved taps so they never hit the server (e.g. on logout).
+    generation += 1;
+    unsaved = 0;
+    failures = 0;
+    render();
+  }
+
   return {
     addWater,
     reset,
     syncFromServer,
+    clearPending,
     get display() {
       return display();
     },
