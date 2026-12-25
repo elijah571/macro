@@ -78,9 +78,9 @@ export default function NutritionScreen() {
       )}
 
       <Text style={styles.sectionTitle}>Macronutrients</Text>
-      <NutritionCard title="Protein" amount={nutrition.protein} unit="g" color={COLORS.primary} percentage={(nutrition.protein / targets.protein) * 100} />
-      <NutritionCard title="Carbohydrates" amount={nutrition.carbs} unit="g" color={COLORS.warning} percentage={(nutrition.carbs / targets.carbs) * 100} />
-      <NutritionCard title="Fat" amount={nutrition.fat} unit="g" color={COLORS.blueAlt} percentage={(nutrition.fat / targets.fat) * 100} />
+      <NutritionCard title="Protein" amount={Math.round(nutrition.protein)} unit="g" color={COLORS.primary} percentage={(nutrition.protein / targets.protein) * 100} />
+      <NutritionCard title="Carbohydrates" amount={Math.round(nutrition.carbs)} unit="g" color={COLORS.warning} percentage={(nutrition.carbs / targets.carbs) * 100} />
+      <NutritionCard title="Fat" amount={Math.round(nutrition.fat)} unit="g" color={COLORS.blueAlt} percentage={(nutrition.fat / targets.fat) * 100} />
 
       <Pressable style={[styles.recalcBtn, recalculating && { opacity: 0.6 }]} disabled={recalculating} onPress={() => void onRecalc()}>
         <Ionicons name="calculator-outline" size={18} color={COLORS.onPrimary} />

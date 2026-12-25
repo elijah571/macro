@@ -87,17 +87,17 @@ export default function DiaryScreen() {
 
             <View style={styles.macrosContainer}>
               <View style={styles.macroItem}>
-                <Text style={styles.macroValue}>{entry.meal.protein}g</Text>
+                <Text style={styles.macroValue}>{Math.round(entry.meal.protein)}g</Text>
                 <Text style={styles.macroLabel}>Protein</Text>
               </View>
 
               <View style={styles.macroItem}>
-                <Text style={styles.macroValue}>{entry.meal.carbs}g</Text>
+                <Text style={styles.macroValue}>{Math.round(entry.meal.carbs)}g</Text>
                 <Text style={styles.macroLabel}>Carbs</Text>
               </View>
 
               <View style={styles.macroItem}>
-                <Text style={styles.macroValue}>{entry.meal.fat}g</Text>
+                <Text style={styles.macroValue}>{Math.round(entry.meal.fat)}g</Text>
                 <Text style={styles.macroLabel}>Fat</Text>
               </View>
             </View>
