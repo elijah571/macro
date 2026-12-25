@@ -58,8 +58,11 @@ function EditMealForm({ entry }: { entry: DiaryEntry }) {
   const [createMeal] = useCreateMealMutation();
   const [updateMeal] = useUpdateMealMutation();
   const [updateDiary] = useUpdateDiaryMutation();
-  // The live meal tells us whether the current user owns it (isCustom).
-  const { data: liveMeal } = useGetMealQuery(entry.meal.id);
+  // The live meal tells us whether the current user owns it (isCustom). Saving
+  // must wait until this first load settles, otherwise we might copy a meal the
+  // user actually owns (or vice versa). A 404 here just means the catalog meal
+  // is gone, which the copy path handles.
+  const { data: liveMeal, isLoading: ownershipLoading } = useGetMealQuery(entry.meal.id);
   // Once we have made a personal copy in this session, reuse it so repeated
   // saves update that copy instead of creating more meals.
   const personalCopyId = useRef<string | null>(null);
@@ -75,6 +78,12 @@ function EditMealForm({ entry }: { entry: DiaryEntry }) {
   const [isSaving, setIsSaving] = useState(false);
 
   async function handleSave() {
+    // Don't decide update-vs-copy until we know who owns the meal.
+    if (ownershipLoading) {
+      Alert.alert('One moment', 'Still checking this meal. Please try again in a second.');
+      return;
+    }
+
     const trimmedName = name.trim();
     const trimmedDescription = description.trim();
 
@@ -250,12 +259,12 @@ function EditMealForm({ entry }: { entry: DiaryEntry }) {
         </View>
 
         <Pressable
-          style={[styles.saveButton, isSaving && styles.disabledButton]}
+          style={[styles.saveButton, (isSaving || ownershipLoading) && styles.disabledButton]}
           onPress={handleSave}
-          disabled={isSaving}
+          disabled={isSaving || ownershipLoading}
         >
           <Ionicons name="checkmark-circle-outline" size={21} color={COLORS.onPrimary} />
-          <Text style={styles.saveButtonText}>{isSaving ? 'Saving...' : 'Save Changes'}</Text>
+          <Text style={styles.saveButtonText}>{isSaving ? 'Saving...' : ownershipLoading ? 'Checking meal…' : 'Save Changes'}</Text>
         </Pressable>
         <Pressable style={styles.cancelButton} onPress={() => router.back()}>
           <Text style={styles.cancelButtonText}>Cancel</Text>
