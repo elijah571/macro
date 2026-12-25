@@ -60,11 +60,14 @@ export default function MealDetailsScreen() {
           <Pressable
             style={styles.addButton}
             onPress={() => {
-              // Ignore a rapid second tap so the meal is logged only once.
+              // Ignore a rapid second tap so the meal is logged only once, and
+              // only leave this screen once the save actually succeeds.
               if (addedRef.current) return;
               addedRef.current = true;
-              addMeal(meal);
-              router.push('/diary');
+              void addMeal(meal).then((ok) => {
+                if (ok) router.push('/diary');
+                else addedRef.current = false; // allow a retry after a failure
+              });
             }}
           >
             <Ionicons name="add-circle-outline" size={22} color={COLORS.onPrimary} />

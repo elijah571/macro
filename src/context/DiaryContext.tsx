@@ -16,9 +16,9 @@ function localDayKey(): string {
 
 interface DiaryContextType {
   todayEntries: DiaryEntry[]; totalCalories: number; dailyGoal: number;
-  waterIntake: number; waterGoal: number; updateDailyGoal:(goal:number)=>void;
-  addWater:(amount:number)=>void;resetWater:()=>void;addMeal:(meal:Meal)=>void;
-  updateMeal:(entryId:string,updatedMeal:Meal)=>void;removeMeal:(entryId:string)=>void;
+  waterIntake: number; waterGoal: number; updateDailyGoal:(goal:number)=>Promise<boolean>;
+  addWater:(amount:number)=>void;resetWater:()=>void;addMeal:(meal:Meal)=>Promise<boolean>;
+  updateMeal:(entryId:string,updatedMeal:Meal)=>Promise<boolean>;removeMeal:(entryId:string)=>Promise<boolean>;
   diaryLoading: boolean; diaryError: boolean; refetchDiary: () => void;
 }
 const DiaryContext=createContext<DiaryContextType|undefined>(undefined);
@@ -82,12 +82,27 @@ export function DiaryProvider({children}:{children:ReactNode}) {
 
   const todayEntries=day?.entries??[];
   const totalCalories=summary?.totals.calories??0;
-  const addMeal=(meal:Meal)=>{void addEntry({mealId:meal.id});};
-  const updateMeal=(entryId:string,meal:Meal)=>{void updateEntry({id:entryId,mealId:meal.id});};
-  const removeMeal=(entryId:string)=>{void removeEntry(entryId);};
+  // Each mutation surfaces a failure to the user and reports success so callers
+  // (e.g. the meal screen) can wait for the save before navigating away.
+  const addMeal=async(meal:Meal):Promise<boolean>=>{
+    try{await addEntry({mealId:meal.id}).unwrap();return true;}
+    catch{Alert.alert('Could not add meal','Your meal was not added to the diary. Check your connection and try again.');return false;}
+  };
+  const updateMeal=async(entryId:string,meal:Meal):Promise<boolean>=>{
+    try{await updateEntry({id:entryId,mealId:meal.id}).unwrap();return true;}
+    catch{Alert.alert('Could not update meal','Your change was not saved. Check your connection and try again.');return false;}
+  };
+  const removeMeal=async(entryId:string):Promise<boolean>=>{
+    try{await removeEntry(entryId).unwrap();return true;}
+    catch{Alert.alert('Could not delete meal','Your meal was not removed. Check your connection and try again.');return false;}
+  };
+  const updateDailyGoal=async(goal:number):Promise<boolean>=>{
+    try{await updateSettings({dailyCalorieGoal:goal}).unwrap();return true;}
+    catch{Alert.alert('Could not update goal','Your daily calorie goal was not saved. Check your connection and try again.');return false;}
+  };
   const addWater=(amount:number)=>{tracker.addWater(amount);};
   const diaryLoading=(dayLoading||summaryLoading)&&!day;
-  return <DiaryContext.Provider value={{todayEntries,totalCalories,dailyGoal:summary?.goal??settings?.dailyCalorieGoal??2000,waterIntake,waterGoal:settings?.waterGoalMl??2000,updateDailyGoal:(goal)=>{void updateSettings({dailyCalorieGoal:goal});},addWater,resetWater:()=>tracker.reset(),addMeal,updateMeal,removeMeal,diaryLoading,diaryError:dayError,refetchDiary:()=>{void refetchDay();}}}>{children}</DiaryContext.Provider>;
+  return <DiaryContext.Provider value={{todayEntries,totalCalories,dailyGoal:summary?.goal??settings?.dailyCalorieGoal??2000,waterIntake,waterGoal:settings?.waterGoalMl??2000,updateDailyGoal,addWater,resetWater:()=>tracker.reset(),addMeal,updateMeal,removeMeal,diaryLoading,diaryError:dayError,refetchDiary:()=>{void refetchDay();}}}>{children}</DiaryContext.Provider>;
 }
 export function useDiary(){const context=useContext(DiaryContext);if(!context)throw new Error('useDiary must be used inside DiaryProvider');return context;}
 export type { DiaryEntry };
