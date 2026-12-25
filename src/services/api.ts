@@ -304,6 +304,16 @@ export const api = createApi({
     }),
     setWater: b.mutation<{ amountMl: number; date: string }, { amountMl: number }>({
       query: (body) => ({ url: '/water/today', method: 'PUT', body }),
+      async onQueryStarted(arg, { dispatch, queryFulfilled }) {
+        const optimistic = dispatch(api.util.updateQueryData('getWater', undefined, (draft) => {
+          draft.amountMl = arg.amountMl;
+        }));
+        try {
+          await queryFulfilled;
+        } catch {
+          optimistic.undo();
+        }
+      },
       invalidatesTags: ['Water'],
     }),
 
