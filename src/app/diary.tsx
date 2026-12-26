@@ -26,7 +26,7 @@ export default function DiaryScreen() {
       {
         text: 'Delete',
         style: 'destructive',
-        onPress: () => removeMeal(entryId),
+        onPress: () => { void removeMeal(entryId); },
       },
     ]);
   }

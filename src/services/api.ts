@@ -130,6 +130,15 @@ function queueAuthStorageWrite(write: () => Promise<void>): Promise<void> {
   return operation;
 }
 
+// The outcome of a refresh attempt. We log the user out ONLY when the server
+// actually rejects the refresh token; a network error or 5xx keeps the tokens
+// and surfaces the transient error so the UI can offer Retry instead.
+type BaseResult = Awaited<ReturnType<typeof base>>;
+type RefreshOutcome =
+  | { kind: 'retry' } // got a new session (or another request already did) → retry
+  | { kind: 'rejected' } // server rejected the refresh token → tokens cleared
+  | { kind: 'transient'; result: BaseResult }; // refresh unreachable → keep tokens
+
 const baseWithRefresh: typeof base = async (args, api, extra) => {
   const accessTokenAtStart = await getAccessToken();
   let result = await base(args, api, extra);
@@ -141,56 +150,70 @@ const baseWithRefresh: typeof base = async (args, api, extra) => {
       return base(args, api, extra);
     }
 
-    const refreshed = await refreshCoordinator.run(async () => {
+    const outcome = await refreshCoordinator.run<RefreshOutcome>(async () => {
         const generationAtStart = authGeneration;
         const refreshToken = await getRefreshToken();
         if (!refreshToken) {
           if (generationAtStart !== authGeneration) {
             await authStorageQueue;
-            return true;
-          }
-          if (generationAtStart === authGeneration) {
-            authGeneration += 1;
-            const generationToClear = authGeneration;
-            await queueAuthStorageWrite(async () => {
-              if (generationToClear === authGeneration) await clearTokens();
-            });
-          }
-          return false;
-        }
-        const refreshed = await base(
-          { url: '/auth/refresh', method: 'POST', body: { refreshToken } },
-          api,
-          extra,
-        );
-        if (!refreshed.data || typeof refreshed.data !== 'object' || !('accessToken' in refreshed.data)) {
-          if (generationAtStart !== authGeneration) {
-            await authStorageQueue;
-            return true;
+            return { kind: 'retry' };
           }
           authGeneration += 1;
           const generationToClear = authGeneration;
           await queueAuthStorageWrite(async () => {
             if (generationToClear === authGeneration) await clearTokens();
           });
-          return false;
+          return { kind: 'rejected' };
+        }
+        const refreshResult = await base(
+          { url: '/auth/refresh', method: 'POST', body: { refreshToken } },
+          api,
+          extra,
+        );
+        const refreshData = refreshResult.data;
+        const hasSession = !!refreshData && typeof refreshData === 'object' && 'accessToken' in refreshData;
+        if (hasSession) {
+          if (generationAtStart !== authGeneration) {
+            await authStorageQueue;
+            return { kind: 'retry' };
+          }
+          const session = refreshData as Session;
+          authGeneration += 1;
+          const generationToSave = authGeneration;
+          await queueAuthStorageWrite(async () => {
+            if (generationToSave === authGeneration) {
+              await setTokens(session.accessToken, session.refreshToken);
+            }
+          });
+          return { kind: 'retry' };
         }
         if (generationAtStart !== authGeneration) {
           await authStorageQueue;
-          return true;
+          return { kind: 'retry' };
         }
-        const session = refreshed.data as Session;
-        authGeneration += 1;
-        const generationToSave = authGeneration;
-        await queueAuthStorageWrite(async () => {
-          if (generationToSave === authGeneration) {
-            await setTokens(session.accessToken, session.refreshToken);
-          }
-        });
-        return true;
+        // The refresh produced no session. Only treat an explicit rejection
+        // (401/403 from /auth/refresh) as a real logout; a network error or 5xx
+        // is transient, so keep the tokens and surface the transient error.
+        const status = refreshResult.error?.status;
+        if (status === 401 || status === 403) {
+          authGeneration += 1;
+          const generationToClear = authGeneration;
+          await queueAuthStorageWrite(async () => {
+            if (generationToClear === authGeneration) await clearTokens();
+          });
+          return { kind: 'rejected' };
+        }
+        return { kind: 'transient', result: refreshResult };
     });
 
-    if (refreshed) result = await base(args, api, extra);
+    if (outcome.kind === 'retry') {
+      result = await base(args, api, extra);
+    } else if (outcome.kind === 'transient') {
+      // Surface the transient refresh error (network/5xx), not the original 401,
+      // so the UI treats it as "couldn't reach the server" and keeps the session.
+      result = outcome.result;
+    }
+    // 'rejected' → leave the original 401; tokens have been cleared.
   }
   return result;
 };
